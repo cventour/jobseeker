@@ -1,8 +1,6 @@
-import { isLoopbackHttpUrl, type ProviderId } from "@jobseeker/core";
+import type { ProviderId, TaskKind } from "@jobseeker/core";
 import type { AppSettings } from "../settings.js";
 import { knownNames, redactPersonalDetails, restoreValue, type RedactionResult } from "./redact.js";
-
-const CLOUD = new Set<ProviderId>(["anthropic", "openai", "openai-compatible"]);
 
 export const REDACTION_NOTICE =
   "Redaction cannot guarantee removing every identifying detail. Data stays on this device except calls to the AI provider you choose, and those are redacted.";
@@ -10,14 +8,12 @@ export const REDACTION_NOTICE =
 export function isCloudProvider(settings: AppSettings, provider: ProviderId): boolean {
   if (provider === "ollama" || provider === "lmstudio" || provider === "mock") return false;
   if (provider === "openai-compatible") {
-    const url = settings.providers["openai-compatible"].baseUrl ?? "";
-    return !isLoopbackHttpUrl(url);
+    return settings.providers["openai-compatible"].local !== true;
   }
-  return CLOUD.has(provider);
+  return provider === "anthropic" || provider === "openai";
 }
 
 export function redactionEnabled(settings: AppSettings, provider: ProviderId): boolean {
-  if (!settings.redactPersonalDetails) return false;
   if (!isCloudProvider(settings, provider)) return false;
   return settings.providerRedaction[provider] !== false;
 }
@@ -26,13 +22,22 @@ export function needsRedactionPreview(settings: AppSettings, provider: ProviderI
   return redactionEnabled(settings, provider) && !settings.redactionAck[provider];
 }
 
+export function cloudProvidersInUse(settings: AppSettings): ProviderId[] {
+  const used = new Set<ProviderId>();
+  for (const task of Object.keys(settings.taskModels) as TaskKind[]) {
+    const provider = settings.taskModels[task].provider;
+    if (isCloudProvider(settings, provider)) used.add(provider);
+  }
+  return [...used];
+}
+
 export function redactForProvider(
   settings: AppSettings,
   provider: ProviderId,
   text: string,
   names: string[],
 ): RedactionResult {
-  if (!redactionEnabled(settings, provider)) return { text, map: {} };
+  if (!redactionEnabled(settings, provider)) return { text, map: {}, nonce: "" };
   return redactPersonalDetails(text, names);
 }
 

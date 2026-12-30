@@ -142,7 +142,7 @@ export interface LoopbackSession {
   waitForCode: () => Promise<string>;
 }
 
-export function startLoopback(): Promise<LoopbackSession> {
+export function startLoopback(timeoutMs = 5 * 60 * 1000): Promise<LoopbackSession> {
   const state = base64Url(crypto.randomBytes(16));
   return new Promise((resolve, reject) => {
     let settle: ((code: string) => void) | undefined;
@@ -161,29 +161,53 @@ export function startLoopback(): Promise<LoopbackSession> {
       const returnedState = url.searchParams.get("state") ?? "";
       const code = url.searchParams.get("code") ?? "";
       const error = url.searchParams.get("error");
-      if (error || returnedState !== state || !code) {
+      if (returnedState !== state) {
+        res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+        res.end("Google sign-in state did not match.");
+        return;
+      }
+      if (error || !code) {
         res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
         res.end("Google sign-in did not complete.");
-        fail?.(new Error(error || "OAuth state mismatch"));
+        fail?.(new Error(error || "OAuth code missing"));
         return;
       }
       res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
       res.end("You can close this tab and return to JobSeeker.");
       settle?.(code);
     });
+    const timer = setTimeout(() => {
+      fail?.(new Error("Google sign-in timed out"));
+      server.close();
+    }, timeoutMs);
+    timer.unref();
     server.listen(0, "127.0.0.1", () => {
       const address = server.address();
       if (!address || typeof address === "string") {
+        clearTimeout(timer);
         reject(new Error("Could not start the OAuth loopback listener"));
         return;
       }
       resolve({
         redirectUri: `http://127.0.0.1:${address.port}/oauth/callback`,
         state,
-        close: () => server.close(),
+        close: () => {
+          clearTimeout(timer);
+          fail?.(new Error("Google sign-in was replaced"));
+          server.close();
+        },
         waitForCode: () => codePromise,
       });
     });
     server.on("error", reject);
   });
+}
+
+export async function revokeGoogleToken(
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  const url = new URL("https://oauth2.googleapis.com/revoke");
+  url.searchParams.set("token", token);
+  await fetchImpl(url, { method: "POST" });
 }

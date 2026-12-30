@@ -202,12 +202,10 @@ export function ApprovalsPage({
             on={settings?.keepUnreadChatsUnread ?? true}
             onChange={(v) => void toggle("keepUnreadChatsUnread", v)}
           />
-          <Toggle
-            title="Redact personal details"
-            detail="Remove unnecessary personal details before sending content to an AI model."
-            on={settings?.redactPersonalDetails ?? true}
-            onChange={(v) => void toggle("redactPersonalDetails", v)}
-          />
+          <p className="muted">
+            Cloud redaction is set per provider in Settings. Data stays on this device except calls
+            to the AI provider you choose, and those are redacted.
+          </p>
           <Toggle
             title="Ignore private conversations"
             detail="Do not store personal chats or conversations on your ignored list."

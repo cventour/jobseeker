@@ -138,14 +138,6 @@ export const SettingsPatchSchema = z.object({
     })
     .partial()
     .optional(),
-  redactionAck: z
-    .object({
-      anthropic: z.boolean(),
-      openai: z.boolean(),
-      "openai-compatible": z.boolean(),
-    })
-    .partial()
-    .optional(),
   taskModels: z
     .object({
       cvFit: z.object({
@@ -172,7 +164,9 @@ export const SettingsPatchSchema = z.object({
         .object({ enabled: z.boolean(), baseUrl: z.string().url().optional() })
         .optional(),
       openai: z.object({ enabled: z.boolean(), baseUrl: z.string().url().optional() }).optional(),
-      "openai-compatible": z.object({ enabled: z.boolean(), baseUrl: z.string().url() }).optional(),
+      "openai-compatible": z
+        .object({ enabled: z.boolean(), baseUrl: z.string().url(), local: z.boolean().optional() })
+        .optional(),
       ollama: z.object({ enabled: z.boolean(), baseUrl: z.string().url() }).optional(),
       lmstudio: z.object({ enabled: z.boolean(), baseUrl: z.string().url() }).optional(),
     })

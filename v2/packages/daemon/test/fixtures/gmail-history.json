@@ -2,6 +2,7 @@
   "historyId": "140",
   "history": [
     {
+      "id": "120",
       "messagesAdded": [{ "message": { "id": "msg2", "threadId": "thr2" } }]
     }
   ]

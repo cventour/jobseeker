@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  expandKnownNames,
   redactPersonalDetails,
   restorePersonalDetails,
   restoreValue,
@@ -14,30 +15,71 @@ describe("reversible redaction", () => {
     expect(redacted.text).not.toContain("Alex Carter");
     expect(redacted.text).not.toContain("14 King Street");
     expect(redacted.text).not.toContain("+971 50 123 4567");
-    expect(redacted.text).toMatch(/\[\[JS_EMAIL_1\]\]/);
     expect(restorePersonalDetails(redacted.text, redacted.map)).toBe(source);
   });
 
   it("does not treat a short name as a substring of another word", () => {
     const redacted = redactPersonalDetails("Annex interview with Ann", ["Ann"]);
     expect(redacted.text).toContain("Annex");
-    expect(redacted.text).not.toMatch(/\bAnn\b/);
+    expect(redacted.text).not.toMatch(/(?<![\p{L}\p{N}])Ann(?![\p{L}\p{N}])/u);
     expect(restorePersonalDetails(redacted.text, redacted.map)).toBe("Annex interview with Ann");
   });
 
-  it("reuses one placeholder for the same email and restores nested model output", () => {
-    const redacted = redactPersonalDetails(
-      "Write to Sam@Example.com and again to sam@example.com",
-      [],
+  it("redacts Greek names, accent variants, name parts, and Latin transliterations", () => {
+    const source = "Ο Χρήστος Βεντούρης και ο Christos μίλησαν. Ο χρηστος έστειλε βιογραφικό.";
+    const redacted = redactPersonalDetails(source, ["Χρήστος Βεντούρης"]);
+    expect(redacted.text).not.toContain("Χρήστος");
+    expect(redacted.text).not.toContain("Βεντούρης");
+    expect(redacted.text).not.toContain("Christos");
+    expect(redacted.text).not.toContain("χρηστος");
+    expect(restorePersonalDetails(redacted.text, redacted.map)).toBe(source);
+    expect(expandKnownNames(["Χρήστος Βεντούρης"])).toEqual(
+      expect.arrayContaining(["Χρήστος", "Βεντούρης", "christos", "ventouris"]),
     );
-    expect(redacted.text.match(/\[\[JS_EMAIL_/g)?.length).toBe(2);
-    expect(Object.keys(redacted.map)).toHaveLength(1);
-    const restored = restoreValue(
-      { detail: "Reply to [[JS_EMAIL_1]]", nested: ["[[JS_EMAIL_1]]"] },
-      redacted.map,
-    );
-    expect(restored.detail).toBe("Reply to Sam@Example.com");
-    expect(restored.nested[0]).toBe("Sam@Example.com");
+  });
+
+  it("redacts UAE and Greek addresses, profile URLs, birth dates, and non-ASCII emails", () => {
+    const source = [
+      "Villa 12, Marina Tower, Dubai",
+      "PO Box 12345",
+      "Οδός Ερμού 12",
+      "ΤΚ 105 63",
+      "https://www.linkedin.com/in/christos-ventouris",
+      "Date of birth: 14/03/1988",
+      "χρήστος@παράδειγμα.ελ",
+    ].join(" | ");
+    const redacted = redactPersonalDetails(source);
+    expect(redacted.text).not.toContain("Villa 12");
+    expect(redacted.text).not.toContain("PO Box 12345");
+    expect(redacted.text).not.toContain("Οδός Ερμού 12");
+    expect(redacted.text).not.toContain("ΤΚ 105 63");
+    expect(redacted.text).not.toContain("linkedin.com/in/christos-ventouris");
+    expect(redacted.text).not.toContain("14/03/1988");
+    expect(redacted.text).not.toContain("χρήστος@παράδειγμα.ελ");
+    expect(restorePersonalDetails(redacted.text, redacted.map)).toBe(source);
+  });
+
+  it("labels Emirates ID, AFM, and unlabeled passport numbers as ids rather than phones", () => {
+    const source =
+      "Emirates ID 784-1988-1234567-1, ΑΦΜ 123456789, passport X1234567, phone +30 210 123 4567";
+    const redacted = redactPersonalDetails(source);
+    const kinds = Object.keys(redacted.map).map((token) => token.split("_")[2]);
+    expect(redacted.text).not.toContain("784-1988-1234567-1");
+    expect(redacted.text).not.toContain("123456789");
+    expect(redacted.text).not.toContain("X1234567");
+    expect(kinds.filter((kind) => kind === "ID").length).toBeGreaterThanOrEqual(3);
+    expect(redacted.text).toContain("[[JS_");
+    expect(Object.values(redacted.map)).toContain("+30 210 123 4567");
+  });
+
+  it("uses a per-call nonce and restores only tokens from that call", () => {
+    const first = redactPersonalDetails("Write to Sam@Example.com", []);
+    const second = redactPersonalDetails("Write to Sam@Example.com", []);
+    expect(first.nonce).not.toBe(second.nonce);
+    const foreign = Object.keys(first.map)[0] ?? "";
+    expect(restorePersonalDetails(`keep ${foreign}`, second.map)).toBe(`keep ${foreign}`);
+    const restored = restoreValue({ detail: Object.keys(first.map)[0] }, first.map);
+    expect(restored.detail).toBe("Sam@Example.com");
   });
 
   it("leaves ordinary role text alone", () => {

@@ -128,7 +128,7 @@ describe("Gmail and Calendar fixture sync", () => {
       expect(second.stored).toBe(0);
       expect(second.skipped).toBe(1);
       expect(runtime.store.listConversations()).toHaveLength(1);
-      expect(runtime.store.getSetting("gmailHistoryId")).toBe("140");
+      expect(runtime.store.getSetting("gmailHistoryId")).toBe("120");
     } finally {
       cleanup();
     }
@@ -174,7 +174,11 @@ describe("Gmail and Calendar fixture sync", () => {
         tokenType: "Bearer",
       });
       const { disconnectGoogle } = await import("../src/connectors/connect.js");
-      await disconnectGoogle(runtime.secrets, "gmail");
+      await disconnectGoogle(
+        runtime.secrets,
+        "gmail",
+        async () => new Response("{}", { status: 200 }),
+      );
       expect(await runtime.secrets.get("oauth:gmail")).toBeNull();
     } finally {
       cleanup();

@@ -7,7 +7,8 @@ interface SettingsPayload {
     localOnly: boolean;
     displayName: string;
     taskModels: Record<string, { provider: string; model: string; tier: string }>;
-    providers: Record<string, { enabled: boolean; baseUrl?: string }>;
+    providers: Record<string, { enabled: boolean; baseUrl?: string; local?: boolean }>;
+    providerRedaction: Record<string, boolean>;
   };
   secretsBackend: string;
 }
@@ -101,6 +102,79 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
                 ...data,
                 settings: { ...data.settings, localOnly: e.target.checked },
               })
+            }
+          />
+        </label>
+      </section>
+
+      <section className="card stack">
+        <h2>Cloud redaction</h2>
+        <p className="muted">
+          Redaction is on by default for each cloud provider. It cannot guarantee removing every
+          identifying detail.
+        </p>
+        {Object.entries(data.settings.providerRedaction).some(([, on]) => on === false) ? (
+          <p className="banner error">
+            Redaction is off for at least one cloud provider. Personal details can be sent to that
+            provider.
+          </p>
+        ) : null}
+        {(["anthropic", "openai", "openai-compatible"] as const).map((provider) => (
+          <label key={provider} className="toggle">
+            <span>
+              <strong>{provider}</strong>
+              <em>Redact personal details before this provider sees them.</em>
+            </span>
+            <input
+              type="checkbox"
+              checked={data.settings.providerRedaction[provider] !== false}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                if (
+                  !enabled &&
+                  !window.confirm(
+                    `Turn off redaction for ${provider}? Personal details may be sent to that provider.`,
+                  )
+                ) {
+                  return;
+                }
+                void api("/v1/settings", {
+                  method: "PUT",
+                  body: JSON.stringify({ providerRedaction: { [provider]: enabled } }),
+                })
+                  .then(() => load())
+                  .catch((err: unknown) => setError(errorMessage(err, "Could not save redaction")));
+              }}
+            />
+          </label>
+        ))}
+        <label className="toggle">
+          <span>
+            <strong>Treat the compatible endpoint as local</strong>
+            <em>
+              Leave this off unless that endpoint stays on this device. Loopback is still redacted
+              by default.
+            </em>
+          </span>
+          <input
+            type="checkbox"
+            checked={data.settings.providers["openai-compatible"]?.local === true}
+            onChange={(e) =>
+              void api("/v1/settings", {
+                method: "PUT",
+                body: JSON.stringify({
+                  providers: {
+                    "openai-compatible": {
+                      ...data.settings.providers["openai-compatible"],
+                      local: e.target.checked,
+                    },
+                  },
+                }),
+              })
+                .then(() => load())
+                .catch((err: unknown) =>
+                  setError(errorMessage(err, "Could not save the local mark")),
+                )
             }
           />
         </label>

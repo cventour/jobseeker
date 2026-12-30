@@ -36,10 +36,11 @@ export async function accessTokenFor(
   const current = await readTokens(secrets, connector);
   if (!current) throw new Error(`${connector} is not connected`);
   if (current.expiry > Date.now() + 30_000) return current.accessToken;
+  const secret = clientSecret ?? (await secrets.get("oauth:google-client-secret")) ?? undefined;
   const refreshed = await refreshGoogleToken(
     {
       clientId,
-      clientSecret,
+      clientSecret: secret,
       refreshToken: current.refreshToken,
       scope: current.scope,
     },
@@ -62,7 +63,20 @@ export async function googleGet(
     headers: { authorization: `Bearer ${accessToken}` },
   });
   const json = (await response.json()) as { error?: { message?: string } };
-  if (!response.ok)
-    throw new Error(json.error?.message || `Google API request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(
+      json.error?.message || `Google API request failed (${response.status})`,
+    );
+    (error as Error & { status?: number }).status = response.status;
+    throw error;
+  }
   return json;
+}
+
+export function googleErrorStatus(error: unknown): number | undefined {
+  if (error && typeof error === "object" && "status" in error) {
+    const status = (error as { status?: unknown }).status;
+    return typeof status === "number" ? status : undefined;
+  }
+  return undefined;
 }

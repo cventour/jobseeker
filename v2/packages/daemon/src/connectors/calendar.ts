@@ -2,7 +2,7 @@ import { normalizeId } from "@jobseeker/core";
 import type { JobStore } from "../db/store.js";
 import type { SecretStore } from "../secrets/keychain.js";
 import { isJobRelated } from "./classify.js";
-import { accessTokenFor, googleGet, readTokens } from "./google-session.js";
+import { accessTokenFor, googleErrorStatus, googleGet, readTokens } from "./google-session.js";
 import type { ChannelConnector, ConnectorStatus } from "./types.js";
 
 interface CalendarEvent {
@@ -43,6 +43,8 @@ export class CalendarConnector implements ChannelConnector {
   async sync(): Promise<{ stored: number; skipped: number; syncToken: string }> {
     const clientId = this.clientId().trim();
     if (!clientId) throw new Error("Set your Google OAuth client id before syncing Calendar");
+    const existing = await readTokens(this.secrets, "calendar");
+    if (!existing) throw new Error("Calendar is not connected");
     const token = await accessTokenFor(
       this.secrets,
       "calendar",
@@ -50,34 +52,70 @@ export class CalendarConnector implements ChannelConnector {
       undefined,
       this.fetchImpl,
     );
-    const cursor = this.store.getSetting("calendarSyncToken");
-    const params = new URLSearchParams({ maxResults: "50", singleEvents: "true" });
-    if (cursor) params.set("syncToken", cursor);
-    else params.set("timeMin", new Date(Date.now() - 14 * 86400000).toISOString());
-    const page = (await googleGet(
-      `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`,
-      token,
-      this.fetchImpl,
-    )) as { items?: CalendarEvent[]; nextSyncToken?: string };
+    const cursor = this.store.getSetting("calendarSyncToken") ?? "";
     let stored = 0;
     let skipped = 0;
-    for (const event of page.items ?? []) {
-      if (event.status === "cancelled") {
-        skipped += 1;
-        continue;
-      }
-      const text = `${event.summary ?? ""}\n${event.description ?? ""}`;
-      if (!isJobRelated(text)) {
-        skipped += 1;
-        continue;
-      }
-      this.storeEvent(event);
-      stored += 1;
+    let syncToken = cursor;
+    try {
+      const page = await this.readPages(token, cursor);
+      stored = page.stored;
+      skipped = page.skipped;
+      syncToken = page.syncToken || cursor;
+    } catch (error) {
+      if (googleErrorStatus(error) !== 410) throw error;
+      this.store.setSetting("calendarSyncToken", "");
+      const page = await this.readPages(token, "");
+      stored = page.stored;
+      skipped = page.skipped;
+      syncToken = page.syncToken;
     }
-    const syncToken = page.nextSyncToken ?? cursor ?? "";
     if (syncToken) this.store.setSetting("calendarSyncToken", syncToken);
     this.store.setSetting("calendarLastSync", new Date().toISOString());
     return { stored, skipped, syncToken };
+  }
+
+  private async readPages(
+    token: string,
+    cursor: string,
+  ): Promise<{ stored: number; skipped: number; syncToken: string }> {
+    let stored = 0;
+    let skipped = 0;
+    let pageToken = "";
+    let syncToken = "";
+    do {
+      const params = new URLSearchParams({ maxResults: "50", singleEvents: "true" });
+      if (cursor) params.set("syncToken", cursor);
+      else params.set("timeMin", new Date(Date.now() - 14 * 86400000).toISOString());
+      if (pageToken) params.set("pageToken", pageToken);
+      const page = (await googleGet(
+        `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`,
+        token,
+        this.fetchImpl,
+      )) as { items?: CalendarEvent[]; nextPageToken?: string; nextSyncToken?: string };
+      for (const event of page.items ?? []) {
+        if (event.status === "cancelled") {
+          this.markCancelled(event.id);
+          skipped += 1;
+          continue;
+        }
+        const text = `${event.summary ?? ""}\n${event.description ?? ""}`;
+        if (!isJobRelated(text)) {
+          skipped += 1;
+          continue;
+        }
+        this.storeEvent(event);
+        stored += 1;
+      }
+      pageToken = page.nextPageToken ?? "";
+      if (!pageToken) syncToken = page.nextSyncToken ?? "";
+    } while (pageToken);
+    return { stored, skipped, syncToken };
+  }
+
+  private markCancelled(eventId: string): void {
+    const taskId = normalizeId(`cal_${eventId}`, "task");
+    const task = this.store.getTask(taskId);
+    if (task) this.store.upsertTask({ ...task, status: "cancelled" });
   }
 
   private storeEvent(event: CalendarEvent): void {

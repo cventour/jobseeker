@@ -28,7 +28,8 @@ import { logLine } from "../log.js";
 import { providerAccount } from "../secrets/keychain.js";
 import { seedSample, storeIsEmpty } from "../seed/sample.js";
 import { isCalendarDate, tomorrowYmd, zonedYmd } from "../dates.js";
-import { applySettingsPatch, loadSettings } from "../settings.js";
+import { acknowledgeRedaction, applySettingsPatch, loadSettings } from "../settings.js";
+import { GOOGLE_CLIENT_SECRET_ACCOUNT } from "../connectors/connect.js";
 import { reviewCvFit } from "../workflows/cv-fit.js";
 import { runMorningBrief } from "../workflows/morning-brief.js";
 import {
@@ -39,6 +40,7 @@ import {
 import { defaultConnectors } from "../connectors/types.js";
 import {
   REDACTION_NOTICE,
+  cloudProvidersInUse,
   namesFromStore,
   needsRedactionPreview,
   redactForProvider,
@@ -370,6 +372,9 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     parts[3] === "connect"
   ) {
     const settings = loadSettings(store);
+    if (!settings.googleClientId.trim()) {
+      throw badRequest("Set your Google OAuth client id before connecting");
+    }
     return beginGoogleConnect({
       connector: parts[2],
       clientId: settings.googleClientId,
@@ -412,27 +417,39 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       clientId: () => loadSettings(store).googleClientId,
     }).find((item) => item.id === parts[2]);
     if (!connector) throw notFound("Connector not found");
+    const settings = loadSettings(store);
+    if (!settings.googleClientId.trim()) {
+      throw badRequest("Set your Google OAuth client id before syncing");
+    }
+    const tokens = await runtime.secrets.get(`oauth:${parts[2]}`);
+    if (!tokens)
+      throw badRequest(`${parts[2] === "gmail" ? "Gmail" : "Calendar"} is not connected`);
     return connector.sync();
   }
   if (method === "GET" && url.pathname === "/v1/redaction/preview") {
     const settings = loadSettings(store);
-    const provider = settings.taskModels.cvFit.provider;
     const sample = [
       store.getProfile().display_name ?? "",
       store.getProfile().cv_text ?? "",
       ...store.listContacts().map((contact) => `${contact.name ?? ""} ${contact.email ?? ""}`),
     ].join("\n");
-    const redacted = redactForProvider(
-      settings,
-      provider,
-      sample || "No profile text yet.",
-      namesFromStore(store.getProfile().display_name, store.listContacts()),
-    );
+    const providers = cloudProvidersInUse(settings).map((provider) => {
+      const redacted = redactForProvider(
+        settings,
+        provider,
+        sample || "No profile text yet.",
+        namesFromStore(store.getProfile().display_name, store.listContacts()),
+      );
+      return {
+        provider,
+        required: needsRedactionPreview(settings, provider),
+        preview: redacted.text,
+      };
+    });
     return {
-      provider,
-      required: needsRedactionPreview(settings, provider),
       notice: REDACTION_NOTICE,
-      preview: redacted.text,
+      providers,
+      required: providers.some((item) => item.required),
     };
   }
   if (method === "POST" && url.pathname === "/v1/redaction/ack") {
@@ -444,10 +461,7 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     ) {
       throw badRequest("Redaction acknowledgement is only for cloud providers");
     }
-    const settings = loadSettings(store);
-    return applySettingsPatch(store, {
-      redactionAck: { ...settings.redactionAck, [body.provider]: true },
-    });
+    return acknowledgeRedaction(store, body.provider);
   }
   if (method === "GET" && url.pathname === "/v1/settings") {
     return {
@@ -478,6 +492,14 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     const parsed = ProviderKeySchema.parse(await readBody(req));
     await runtime.secrets.set(providerAccount(parsed.provider), parsed.apiKey);
     return { ok: true, provider: parsed.provider, backend: runtime.secrets.backend };
+  }
+  if (method === "PUT" && url.pathname === "/v1/settings/google-secret") {
+    const body = (await readBody(req)) as { clientSecret?: unknown };
+    if (typeof body.clientSecret !== "string" || !body.clientSecret.trim()) {
+      throw badRequest("Google client secret must be a non-empty string");
+    }
+    await runtime.secrets.set(GOOGLE_CLIENT_SECRET_ACCOUNT, body.clientSecret.trim());
+    return { ok: true };
   }
   if (method === "PUT" && url.pathname === "/v1/profile") {
     const parsed = ProfilePatchSchema.parse(await readBody(req));

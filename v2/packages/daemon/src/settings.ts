@@ -10,6 +10,7 @@ export interface TaskModelChoice {
 export interface ProviderConfig {
   enabled: boolean;
   baseUrl?: string;
+  local?: boolean;
 }
 
 export interface AppSettings {
@@ -90,7 +91,7 @@ export function applySettingsPatch(store: JobStore, patch: SettingsPatch): AppSe
     taskModels: { ...current.taskModels, ...patch.taskModels } as AppSettings["taskModels"],
     providers: { ...current.providers, ...patch.providers } as AppSettings["providers"],
     providerRedaction: { ...current.providerRedaction, ...patch.providerRedaction },
-    redactionAck: { ...current.redactionAck, ...patch.redactionAck },
+    redactionAck: current.redactionAck,
   };
   if (next.localOnly) {
     for (const task of Object.keys(next.taskModels) as TaskKind[]) {
@@ -109,6 +110,14 @@ export function applySettingsPatch(store: JobStore, patch: SettingsPatch): AppSe
     }
   }
   return saveSettings(store, next);
+}
+
+export function acknowledgeRedaction(store: JobStore, provider: string): AppSettings {
+  const current = loadSettings(store);
+  return saveSettings(store, {
+    ...current,
+    redactionAck: { ...current.redactionAck, [provider]: true },
+  });
 }
 
 export function destinationLabel(settings: AppSettings, task: TaskKind): string {

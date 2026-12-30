@@ -2,7 +2,7 @@ import { normalizeId } from "@jobseeker/core";
 import type { JobStore } from "../db/store.js";
 import type { SecretStore } from "../secrets/keychain.js";
 import { isJobRelated, parseMailbox } from "./classify.js";
-import { accessTokenFor, googleGet, readTokens } from "./google-session.js";
+import { accessTokenFor, googleErrorStatus, googleGet, readTokens } from "./google-session.js";
 import type { ChannelConnector, ConnectorStatus } from "./types.js";
 
 interface GmailHeader {
@@ -16,11 +16,13 @@ interface GmailMessage {
   labelIds?: string[];
   snippet?: string;
   internalDate?: string;
-  payload?: {
-    headers?: GmailHeader[];
-    body?: { data?: string };
-    parts?: Array<{ mimeType?: string; body?: { data?: string } }>;
-  };
+  payload?: GmailPart & { headers?: GmailHeader[] };
+}
+
+interface GmailPart {
+  mimeType?: string;
+  body?: { data?: string };
+  parts?: GmailPart[];
 }
 
 function header(message: GmailMessage, name: string): string {
@@ -30,12 +32,48 @@ function header(message: GmailMessage, name: string): string {
   );
 }
 
-function decodeBody(message: GmailMessage): string {
-  const data =
-    message.payload?.body?.data ??
-    message.payload?.parts?.find((part) => part.mimeType === "text/plain")?.body?.data;
-  if (!data) return message.snippet ?? "";
+function decodeData(data: string): string {
   return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+}
+
+function htmlToText(html: string): string {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function collectParts(
+  payload: GmailMessage["payload"],
+  found: { plain?: string; html?: string },
+): void {
+  if (!payload) return;
+  if (payload.mimeType === "text/plain" && payload.body?.data && !found.plain) {
+    found.plain = decodeData(payload.body.data);
+  }
+  if (payload.mimeType === "text/html" && payload.body?.data && !found.html) {
+    found.html = decodeData(payload.body.data);
+  }
+  for (const part of payload.parts ?? []) collectParts(part, found);
+}
+
+function decodeBody(message: GmailMessage): string {
+  const found: { plain?: string; html?: string } = {};
+  if (message.payload?.body?.data && !message.payload.parts?.length) {
+    if (message.payload.mimeType === "text/html")
+      found.html = decodeData(message.payload.body.data);
+    else found.plain = decodeData(message.payload.body.data);
+  }
+  collectParts(message.payload, found);
+  if (found.plain) return found.plain;
+  if (found.html) return htmlToText(found.html);
+  return message.snippet ?? "";
 }
 
 export class GmailConnector implements ChannelConnector {
@@ -68,9 +106,32 @@ export class GmailConnector implements ChannelConnector {
   async sync(): Promise<{ stored: number; skipped: number; historyId: string }> {
     const clientId = this.clientId().trim();
     if (!clientId) throw new Error("Set your Google OAuth client id before syncing Gmail");
+    const existing = await readTokens(this.secrets, "gmail");
+    if (!existing) throw new Error("Gmail is not connected");
     const token = await accessTokenFor(this.secrets, "gmail", clientId, undefined, this.fetchImpl);
+    const profile = (await googleGet(
+      "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+      token,
+      this.fetchImpl,
+    )) as { emailAddress?: string; historyId?: string };
+    if (profile.emailAddress) this.store.setSetting("gmailAddress", profile.emailAddress);
     const cursor = this.store.getSetting("gmailHistoryId");
-    const ids = cursor ? await this.historyIds(token, cursor) : await this.initialIds(token);
+    let ids: string[] = [];
+    let historyId = cursor ?? "";
+    if (cursor) {
+      try {
+        const page = await this.historyIds(token, cursor);
+        ids = page.ids;
+        historyId = page.lastHistoryId ?? cursor;
+      } catch (error) {
+        if (googleErrorStatus(error) !== 404) throw error;
+        ids = await this.initialIds(token);
+        historyId = profile.historyId ?? cursor;
+      }
+    } else {
+      ids = await this.initialIds(token);
+      historyId = profile.historyId ?? "";
+    }
     let stored = 0;
     let skipped = 0;
     for (const id of ids) {
@@ -89,41 +150,58 @@ export class GmailConnector implements ChannelConnector {
       this.storeMessage(message, subject, from, body);
       stored += 1;
     }
-    const profile = (await googleGet(
-      "https://gmail.googleapis.com/gmail/v1/users/me/profile",
-      token,
-      this.fetchImpl,
-    )) as { historyId?: string };
-    const historyId = profile.historyId ?? cursor ?? "";
     if (historyId) this.store.setSetting("gmailHistoryId", historyId);
     this.store.setSetting("gmailLastSync", new Date().toISOString());
     return { stored, skipped, historyId };
   }
 
   private async initialIds(token: string): Promise<string[]> {
-    const list = (await googleGet(
-      "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=50",
-      token,
-      this.fetchImpl,
-    )) as { messages?: Array<{ id: string }> };
-    return (list.messages ?? []).map((item) => item.id);
+    const ids: string[] = [];
+    let pageToken = "";
+    do {
+      const params = new URLSearchParams({ maxResults: "50" });
+      if (pageToken) params.set("pageToken", pageToken);
+      const list = (await googleGet(
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
+        token,
+        this.fetchImpl,
+      )) as { messages?: Array<{ id: string }>; nextPageToken?: string };
+      ids.push(...(list.messages ?? []).map((item) => item.id));
+      pageToken = list.nextPageToken ?? "";
+    } while (pageToken && ids.length < 200);
+    return ids;
   }
 
-  private async historyIds(token: string, startHistoryId: string): Promise<string[]> {
-    const history = (await googleGet(
-      `https://gmail.googleapis.com/gmail/v1/users/me/history?startHistoryId=${encodeURIComponent(startHistoryId)}&historyTypes=messageAdded`,
-      token,
-      this.fetchImpl,
-    )) as {
-      history?: Array<{ messagesAdded?: Array<{ message?: { id?: string } }> }>;
-    };
+  private async historyIds(
+    token: string,
+    startHistoryId: string,
+  ): Promise<{ ids: string[]; lastHistoryId?: string }> {
     const ids = new Set<string>();
-    for (const entry of history.history ?? []) {
-      for (const added of entry.messagesAdded ?? []) {
-        if (added.message?.id) ids.add(added.message.id);
+    let pageToken = "";
+    let lastHistoryId: string | undefined;
+    do {
+      const params = new URLSearchParams({
+        startHistoryId,
+        historyTypes: "messageAdded",
+      });
+      if (pageToken) params.set("pageToken", pageToken);
+      const history = (await googleGet(
+        `https://gmail.googleapis.com/gmail/v1/users/me/history?${params}`,
+        token,
+        this.fetchImpl,
+      )) as {
+        history?: Array<{ id?: string; messagesAdded?: Array<{ message?: { id?: string } }> }>;
+        nextPageToken?: string;
+      };
+      for (const entry of history.history ?? []) {
+        if (entry.id) lastHistoryId = entry.id;
+        for (const added of entry.messagesAdded ?? []) {
+          if (added.message?.id) ids.add(added.message.id);
+        }
       }
-    }
-    return [...ids];
+      pageToken = history.nextPageToken ?? "";
+    } while (pageToken);
+    return { ids: [...ids], lastHistoryId };
   }
 
   private storeMessage(message: GmailMessage, subject: string, from: string, body: string): void {
@@ -157,7 +235,11 @@ export class GmailConnector implements ChannelConnector {
       id: normalizeId(`gmail_${message.id}`, "msg"),
       conversation_id: conversationId,
       sent_at: sentAt,
-      direction: "inbound",
+      direction:
+        mailbox.email &&
+        mailbox.email.toLowerCase() === (this.store.getSetting("gmailAddress") ?? "").toLowerCase()
+          ? "outbound"
+          : "inbound",
       from_addr: mailbox.email,
       body: body.slice(0, 20000),
       summary: message.snippet ?? subject,
