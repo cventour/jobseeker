@@ -79,7 +79,11 @@ export function applySettingsPatch(store: JobStore, patch: SettingsPatch): AppSe
   if (next.localOnly) {
     for (const task of Object.keys(next.taskModels) as TaskKind[]) {
       const choice = next.taskModels[task];
-      if (choice.provider !== "ollama" && choice.provider !== "lmstudio" && choice.provider !== "mock") {
+      if (
+        choice.provider !== "ollama" &&
+        choice.provider !== "lmstudio" &&
+        choice.provider !== "mock"
+      ) {
         next.taskModels[task] = {
           provider: "ollama",
           model: choice.tier === "strong" ? "llama3.1" : "llama3.2",

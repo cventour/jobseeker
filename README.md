@@ -312,10 +312,10 @@ npm run build:daemon
 npm run dev:daemon
 ```
 
-In a second terminal: `npm run dev:desktop`, then open the UI with the token from
+The desktop shell is the product: `npm run prepare:sidecar && npm run tauri -w @jobseeker/desktop -- dev`.
+A development browser UI is available only with the daemon `--dev-ui` flag; paste the token from
 `~/.jobseeker-v2/daemon.token` (macOS) or `%USERPROFILE%\.jobseeker-v2\daemon.token` (Windows).
-Desktop shell: `npm run tauri -w @jobseeker/desktop -- dev`. Details: [`v2/README.md`](v2/README.md)
-and [`v2/ARCHITECTURE.md`](v2/ARCHITECTURE.md).
+Details: [`v2/README.md`](v2/README.md) and [`v2/ARCHITECTURE.md`](v2/ARCHITECTURE.md).
 
 ## Documentation
 

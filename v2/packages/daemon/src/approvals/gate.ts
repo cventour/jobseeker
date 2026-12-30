@@ -63,7 +63,9 @@ export class ApprovalGate {
    * Channel connectors will consume released items in a later phase.
    */
   execute(_id: string): never {
-    throw new Error("Outbound send/apply is disabled in Phase 1. Approvals can be saved, not sent.");
+    throw new Error(
+      "Outbound send/apply is disabled in Phase 1. Approvals can be saved, not sent.",
+    );
   }
 
   assertNotOutbound(kind: string): void {

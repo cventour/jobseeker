@@ -1,7 +1,12 @@
 use serde::Serialize;
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use std::time::Duration;
+use tauri::{Manager, RunEvent};
 
 #[derive(Serialize)]
 struct DaemonConnection {
@@ -9,6 +14,8 @@ struct DaemonConnection {
     base_url: String,
     token: String,
 }
+
+struct DaemonChild(Mutex<Option<Child>>);
 
 fn home_dir() -> PathBuf {
     if let Ok(override_home) = std::env::var("JOBSEEKER_V2_HOME") {
@@ -27,86 +34,224 @@ fn read_token() -> Result<String, String> {
         .map_err(|_| format!("Daemon token not found at {}", path.display()))
 }
 
-fn daemon_cli_candidates() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(explicit) = std::env::var("JOBSEEKER_V2_DAEMON") {
-        candidates.push(PathBuf::from(explicit));
+fn daemon_healthy(token: &str) -> bool {
+    let mut stream = match TcpStream::connect_timeout(
+        &"127.0.0.1:47821".parse().unwrap(),
+        Duration::from_millis(400),
+    ) {
+        Ok(stream) => stream,
+        Err(err) => {
+            eprintln!("daemon health connect failed: {err}");
+            return false;
+        }
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
+    let request = format!(
+        "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:47821\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("packages/daemon/dist/cli.js"));
-        candidates.push(cwd.join("../packages/daemon/dist/cli.js"));
-        candidates.push(cwd.join("../../packages/daemon/dist/cli.js"));
-        candidates.push(cwd.join("v2/packages/daemon/dist/cli.js"));
+    let mut buf = Vec::new();
+    let _ = stream.read_to_end(&mut buf);
+    let text = String::from_utf8_lossy(&buf);
+    let ok = text.starts_with("HTTP/1.1 200") || text.contains(" 200 ");
+    if !ok {
+        eprintln!("daemon health unexpected response: {}", text.lines().next().unwrap_or("empty"));
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("../../../../packages/daemon/dist/cli.js"));
-            candidates.push(dir.join("../../../packages/daemon/dist/cli.js"));
-            candidates.push(dir.join("daemon/cli.js"));
+    ok
+}
+
+fn sidecar_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let name = if cfg!(windows) {
+        "jobseeker-daemon.exe"
+    } else {
+        "jobseeker-daemon"
+    };
+    let candidate = dir.join(name);
+    if candidate.exists() {
+        return Some(candidate);
+    }
+    None
+}
+
+fn daemon_script(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("JOBSEEKER_V2_DAEMON_SCRIPT") {
+        let path = PathBuf::from(explicit);
+        if path.exists() {
+            return Some(path);
         }
     }
-    candidates
+    if let Ok(resource) = app.path().resource_dir() {
+        let bundled = resource.join("daemon.mjs");
+        if bundled.exists() {
+            return Some(bundled);
+        }
+        let nested = resource.join("resources").join("daemon.mjs");
+        if nested.exists() {
+            return Some(nested);
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/daemon.mjs");
+    if dev.exists() {
+        return Some(dev);
+    }
+    None
 }
 
-fn daemon_healthy(token: &str) -> bool {
-    let output = Command::new(if cfg!(windows) { "curl.exe" } else { "curl" })
-        .args([
-            "-s",
-            "-o",
-            if cfg!(windows) { "NUL" } else { "/dev/null" },
-            "-w",
-            "%{http_code}",
-            "-H",
-            &format!("Authorization: Bearer {token}"),
-            "http://127.0.0.1:47821/v1/health",
-        ])
-        .output();
-    matches!(output, Ok(out) if String::from_utf8_lossy(&out.stdout).trim() == "200")
-}
-
-fn spawn_daemon() {
+fn spawn_daemon(app: &tauri::AppHandle) {
     if let Ok(token) = read_token() {
         if daemon_healthy(&token) {
             return;
         }
     }
+    let Some(sidecar) = sidecar_path() else {
+        return;
+    };
+    let Some(script) = daemon_script(app) else {
+        return;
+    };
+    let mut cmd = Command::new(sidecar);
+    cmd.arg(script)
+        .arg("daemon")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if let Ok(home) = std::env::var("JOBSEEKER_V2_HOME") {
+        cmd.env("JOBSEEKER_V2_HOME", home);
+    }
+    if let Ok(child) = cmd.spawn() {
+        if let Some(state) = app.try_state::<DaemonChild>() {
+            *state.0.lock().unwrap() = Some(child);
+        }
+        std::thread::sleep(Duration::from_millis(800));
+    }
+}
 
-    for cli in daemon_cli_candidates() {
-        if cli.exists() {
-            let mut cmd = Command::new("node");
-            cmd.arg(&cli)
-                .arg("daemon")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            if let Ok(home) = std::env::var("JOBSEEKER_V2_HOME") {
-                cmd.env("JOBSEEKER_V2_HOME", home);
-            }
-            let _ = cmd.spawn();
-            std::thread::sleep(std::time::Duration::from_millis(800));
-            return;
+fn stop_daemon(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<DaemonChild>() {
+        if let Some(mut child) = state.0.lock().unwrap().take() {
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 }
 
-#[tauri::command]
-fn daemon_connection() -> Result<DaemonConnection, String> {
-    spawn_daemon();
-    let token = read_token()?;
-    if !daemon_healthy(&token) {
-        return Err("Local daemon is not reachable on 127.0.0.1:47821".into());
+fn http_exchange(token: &str, method: &str, path: &str, body: Option<&str>) -> Result<(u16, String), String> {
+    let mut stream = TcpStream::connect_timeout(
+        &"127.0.0.1:47821".parse().unwrap(),
+        Duration::from_millis(800),
+    )
+    .map_err(|err| format!("daemon connect failed: {err}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
+    let payload = body.unwrap_or("");
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:47821\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
+        payload.len()
+    );
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|err| format!("daemon write failed: {err}"))?;
+    let mut buf = Vec::new();
+    stream
+        .read_to_end(&mut buf)
+        .map_err(|err| format!("daemon read failed: {err}"))?;
+    let text = String::from_utf8_lossy(&buf);
+    let (head, rest) = text
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| "daemon returned a malformed response".to_string())?;
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|code| code.parse::<u16>().ok())
+        .unwrap_or(500);
+    let body = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        decode_chunked(rest)
+    } else {
+        rest.to_string()
+    };
+    Ok((status, body))
+}
+
+fn decode_chunked(input: &str) -> String {
+    let mut rest = input;
+    let mut out = String::new();
+    while let Some((size_line, after)) = rest.split_once("\r\n") {
+        let size = usize::from_str_radix(size_line.trim(), 16).unwrap_or(0);
+        if size == 0 {
+            break;
+        }
+        if after.len() < size {
+            out.push_str(after);
+            break;
+        }
+        out.push_str(&after[..size]);
+        rest = after.get(size + 2..).unwrap_or("");
     }
-    Ok(DaemonConnection {
-        base_url: "http://127.0.0.1:47821".into(),
-        token,
-    })
+    out
+}
+
+#[tauri::command]
+fn daemon_request(
+    app: tauri::AppHandle,
+    method: String,
+    path: String,
+    body: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let conn = daemon_connection(app)?;
+    if !path.starts_with("/v1/") {
+        return Err("Only local API paths are allowed".into());
+    }
+    let (status, text) = http_exchange(&conn.token, &method, &path, body.as_deref())?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({ "error": text }));
+    if status >= 400 {
+        let message = value
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Request failed");
+        return Err(message.to_string());
+    }
+    Ok(value)
+}
+
+#[tauri::command]
+fn daemon_connection(app: tauri::AppHandle) -> Result<DaemonConnection, String> {
+    spawn_daemon(&app);
+    for _ in 0..10 {
+        match read_token() {
+            Ok(token) => {
+                if daemon_healthy(&token) {
+                    return Ok(DaemonConnection {
+                        base_url: "http://127.0.0.1:47821".into(),
+                        token,
+                    });
+                }
+            }
+            Err(err) => eprintln!("daemon token: {err}"),
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Err("Local daemon is not reachable on 127.0.0.1:47821".into())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    spawn_daemon();
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![daemon_connection])
-        .run(tauri::generate_context!())
-        .expect("error while running JobSeeker");
+        .manage(DaemonChild(Mutex::new(None)))
+        .setup(|app| {
+            spawn_daemon(app.handle());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![daemon_connection, daemon_request])
+        .build(tauri::generate_context!())
+        .expect("error while building JobSeeker")
+        .run(|app, event| {
+            if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {
+                stop_daemon(app);
+            }
+        });
 }

@@ -1,4 +1,9 @@
-import type { ModelProvider, CompletionRequest, CompletionResult, StructuredRequest } from "./types.js";
+import type {
+  ModelProvider,
+  CompletionRequest,
+  CompletionResult,
+  StructuredRequest,
+} from "./types.js";
 
 const CV_FIT = {
   matchPercent: 91,

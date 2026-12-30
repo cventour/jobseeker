@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "npm run start:ui",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "npm run build:ui",
+    "beforeBuildCommand": "npm run build:ui && npm run prepare:sidecar",
     "frontendDist": "../dist"
   },
   "app": {
@@ -28,12 +28,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/icon.png",
-      "icons/icon.ico"
-    ],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.ico"],
     "macOS": {
       "signingIdentity": null,
       "entitlements": null
@@ -42,6 +37,8 @@
       "certificateThumbprint": null,
       "digestAlgorithm": "sha256",
       "timestampUrl": ""
-    }
+    },
+    "externalBin": ["binaries/jobseeker-daemon"],
+    "resources": ["resources/daemon.mjs"]
   }
 }

@@ -1,6 +1,5 @@
 const SECRET_KEYS = /(api[_-]?key|authorization|token|secret|password|bearer)/i;
 
-
 export function redactSecrets(value: unknown): unknown {
   if (typeof value === "string") {
     return value.replace(/(bearer\s+)[a-z0-9._-]+/gi, "$1[redacted]");

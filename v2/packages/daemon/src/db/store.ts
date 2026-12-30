@@ -1,4 +1,4 @@
-import { newId } from "@jobseeker/core";
+import { assertSafeId, newId } from "@jobseeker/core";
 import type {
   ApplicationRow,
   ApprovalRow,
@@ -54,7 +54,7 @@ export class JobStore {
 
   upsertCompany(input: Partial<CompanyRow> & { id?: string; name: string }): CompanyRow {
     const now = nowIso();
-    const id = input.id ?? newId("co");
+    const id = input.id ? assertSafeId(input.id) : newId("co");
     const existing = this.getCompany(id);
     const row: CompanyRow = {
       id,
@@ -88,7 +88,12 @@ export class JobStore {
         row.updated_at,
       ],
     );
-    this.index("company", row.id, row.name, [row.hq, row.market, row.notes].filter(Boolean).join(" "));
+    this.index(
+      "company",
+      row.id,
+      row.name,
+      [row.hq, row.market, row.notes].filter(Boolean).join(" "),
+    );
     return row;
   }
 
@@ -104,9 +109,11 @@ export class JobStore {
     return this.sql.all<CompanyRow>("SELECT * FROM companies ORDER BY name");
   }
 
-  upsertRole(input: Partial<RoleRow> & { id?: string; company_name: string; title: string }): RoleRow {
+  upsertRole(
+    input: Partial<RoleRow> & { id?: string; company_name: string; title: string },
+  ): RoleRow {
     const now = nowIso();
-    const id = input.id ?? newId("role");
+    const id = input.id ? assertSafeId(input.id) : newId("role");
     const existing = this.getRole(id);
     const row: RoleRow = {
       id,
@@ -207,7 +214,7 @@ export class JobStore {
 
   upsertContact(input: Partial<ContactRow> & { id?: string }): ContactRow {
     const now = nowIso();
-    const id = input.id ?? newId("contact");
+    const id = input.id ? assertSafeId(input.id) : newId("contact");
     const existing = this.sql.get<ContactRow>("SELECT * FROM contacts WHERE id = ?", [id]);
     const row: ContactRow = {
       id,
@@ -238,7 +245,12 @@ export class JobStore {
         row.updated_at,
       ],
     );
-    this.index("contact", row.id, row.name ?? row.email ?? row.id, [row.company, row.notes].join(" "));
+    this.index(
+      "contact",
+      row.id,
+      row.name ?? row.email ?? row.id,
+      [row.company, row.notes].join(" "),
+    );
     return row;
   }
 
@@ -250,14 +262,17 @@ export class JobStore {
     input: Partial<ConversationRow> & { id?: string; channel: string },
   ): ConversationRow {
     const now = nowIso();
-    const id = input.id ?? newId("conv");
-    const existing = this.sql.get<ConversationRow>("SELECT * FROM conversations WHERE id = ?", [id]);
+    const id = input.id ? assertSafeId(input.id) : newId("conv");
+    const existing = this.sql.get<ConversationRow>("SELECT * FROM conversations WHERE id = ?", [
+      id,
+    ]);
     const row: ConversationRow = {
       id,
       channel: input.channel,
       subject: input.subject ?? existing?.subject ?? null,
       contact_id: input.contact_id ?? existing?.contact_id ?? null,
-      related_application_id: input.related_application_id ?? existing?.related_application_id ?? null,
+      related_application_id:
+        input.related_application_id ?? existing?.related_application_id ?? null,
       thread_key: input.thread_key ?? existing?.thread_key ?? null,
       last_message_at: input.last_message_at ?? existing?.last_message_at ?? null,
       unread: input.unread ?? existing?.unread ?? 0,
@@ -292,7 +307,7 @@ export class JobStore {
 
   upsertMessage(input: Partial<MessageRow> & { id?: string; conversation_id: string }): MessageRow {
     const now = nowIso();
-    const id = input.id ?? newId("msg");
+    const id = input.id ? assertSafeId(input.id) : newId("msg");
     const row: MessageRow = {
       id,
       conversation_id: input.conversation_id,
@@ -325,7 +340,9 @@ export class JobStore {
   }
 
   listConversations(): ConversationRow[] {
-    return this.sql.all<ConversationRow>("SELECT * FROM conversations ORDER BY last_message_at DESC");
+    return this.sql.all<ConversationRow>(
+      "SELECT * FROM conversations ORDER BY last_message_at DESC",
+    );
   }
 
   listMessages(conversationId: string): MessageRow[] {
@@ -339,7 +356,7 @@ export class JobStore {
     input: Partial<ApplicationRow> & { id?: string; company_name: string; role_title: string },
   ): ApplicationRow {
     const now = nowIso();
-    const id = input.id ?? newId("app");
+    const id = input.id ? assertSafeId(input.id) : newId("app");
     const existing = this.sql.get<ApplicationRow>("SELECT * FROM applications WHERE id = ?", [id]);
     const row: ApplicationRow = {
       id,
@@ -410,7 +427,7 @@ export class JobStore {
 
   upsertTask(input: Partial<TaskRow> & { id?: string; status?: string }): TaskRow {
     const now = nowIso();
-    const id = input.id ?? newId("task");
+    const id = input.id ? assertSafeId(input.id) : newId("task");
     const existing = this.sql.get<TaskRow>("SELECT * FROM tasks WHERE id = ?", [id]);
     const row: TaskRow = {
       id,
@@ -450,6 +467,7 @@ export class JobStore {
   }
 
   insertApproval(row: ApprovalRow): ApprovalRow {
+    assertSafeId(row.id);
     this.sql.run(
       `INSERT INTO approvals(
          id, kind, status, created_at, related_id, channel, recipient, subject, body, attachment,
@@ -477,6 +495,19 @@ export class JobStore {
 
   getApproval(id: string): ApprovalRow | undefined {
     return this.sql.get<ApprovalRow>("SELECT * FROM approvals WHERE id = ?", [id]);
+  }
+
+  findPendingApproval(relatedId: string, kind: string): ApprovalRow | undefined {
+    return this.sql.get<ApprovalRow>(
+      `SELECT * FROM approvals
+       WHERE related_id = ? AND kind = ? AND status IN ('pending', 'edited')
+       ORDER BY created_at DESC LIMIT 1`,
+      [relatedId, kind],
+    );
+  }
+
+  getTask(id: string): TaskRow | undefined {
+    return this.sql.get<TaskRow>("SELECT * FROM tasks WHERE id = ?", [id]);
   }
 
   listApprovals(): ApprovalRow[] {
@@ -515,7 +546,8 @@ export class JobStore {
   }
 
   getSetting(key: string): string | undefined {
-    return this.sql.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", [key])?.value;
+    return this.sql.get<{ value: string }>("SELECT value FROM settings WHERE key = ?", [key])
+      ?.value;
   }
 
   setSetting(key: string, value: string): void {

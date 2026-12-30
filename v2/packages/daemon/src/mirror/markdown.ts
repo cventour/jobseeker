@@ -2,22 +2,23 @@ import fs from "node:fs";
 import path from "node:path";
 import type { JobStore } from "../db/store.js";
 import { stringifyFrontmatter, stringifyMarkdownTable } from "../markdown.js";
+import { mirrorRecordPath, resolveInside } from "../safe-path.js";
 
 function write(file: string, contents: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, contents, "utf8");
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(file, contents, { encoding: "utf8", mode: 0o600 });
 }
 
 export function writeMarkdownMirror(store: JobStore, mirrorDir: string): void {
-  fs.mkdirSync(mirrorDir, { recursive: true });
+  fs.mkdirSync(mirrorDir, { recursive: true, mode: 0o700 });
   write(
-    path.join(mirrorDir, "README.md"),
+    resolveInside(mirrorDir, "README.md"),
     "# JobSeeker Markdown mirror\n\nThis folder is generated from the local SQLite store. Edit records in the app; the mirror is rewritten after each change.\n",
   );
 
   for (const company of store.listCompanies()) {
     write(
-      path.join(mirrorDir, "companies", `${company.id}.md`),
+      mirrorRecordPath(mirrorDir, "companies", company.id),
       stringifyFrontmatter(
         {
           id: company.id,
@@ -34,7 +35,7 @@ export function writeMarkdownMirror(store: JobStore, mirrorDir: string): void {
 
   for (const role of store.listRoles()) {
     write(
-      path.join(mirrorDir, "roles", `${role.id}.md`),
+      mirrorRecordPath(mirrorDir, "roles", role.id),
       stringifyFrontmatter(
         {
           id: role.id,
@@ -52,7 +53,7 @@ export function writeMarkdownMirror(store: JobStore, mirrorDir: string): void {
   }
 
   write(
-    path.join(mirrorDir, "contacts.md"),
+    resolveInside(mirrorDir, "contacts.md"),
     `# Contacts\n\n${stringifyMarkdownTable(
       ["id", "name", "company", "role", "email", "linkedin_url", "notes"],
       store.listContacts().map((c) => ({
@@ -68,7 +69,7 @@ export function writeMarkdownMirror(store: JobStore, mirrorDir: string): void {
   );
 
   write(
-    path.join(mirrorDir, "tasks.md"),
+    resolveInside(mirrorDir, "tasks.md"),
     `# Tasks\n\n${stringifyMarkdownTable(
       ["id", "due_date", "type", "who", "related_id", "status", "detail"],
       store.listTasks().map((t) => ({
@@ -85,7 +86,7 @@ export function writeMarkdownMirror(store: JobStore, mirrorDir: string): void {
 
   for (const approval of store.listApprovals()) {
     write(
-      path.join(mirrorDir, "approvals", `${approval.id}.md`),
+      mirrorRecordPath(mirrorDir, "approvals", approval.id),
       stringifyFrontmatter(
         {
           id: approval.id,
@@ -103,7 +104,7 @@ export function writeMarkdownMirror(store: JobStore, mirrorDir: string): void {
 
   for (const application of store.listApplications()) {
     write(
-      path.join(mirrorDir, "applications", `${application.id}.md`),
+      mirrorRecordPath(mirrorDir, "applications", application.id),
       stringifyFrontmatter(
         {
           id: application.id,
@@ -119,7 +120,7 @@ export function writeMarkdownMirror(store: JobStore, mirrorDir: string): void {
   }
 
   write(
-    path.join(mirrorDir, "activity.md"),
+    resolveInside(mirrorDir, "activity.md"),
     `# Activity\n\n${stringifyMarkdownTable(
       ["timestamp", "type", "detail", "provider", "model"],
       store.listAudit(200).map((row) => ({

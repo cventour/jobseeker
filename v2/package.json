@@ -23,7 +23,8 @@
     "typecheck": "npm run build -w @jobseeker/core && npm run typecheck -w @jobseeker/core && npm run typecheck -w @jobseeker/daemon && npm run typecheck -w @jobseeker/desktop",
     "test": "npm run build -w @jobseeker/core && npm run test -w @jobseeker/daemon",
     "tauri": "npm run tauri -w @jobseeker/desktop",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "prepare:sidecar": "node scripts/prepare-sidecar.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
@@ -34,6 +35,7 @@
     "prettier": "^3.7.4",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.48.1",
+    "esbuild": "^0.28.2",
     "vitest": "^5.1.2"
   }
 }

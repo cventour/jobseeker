@@ -30,9 +30,11 @@ CLI (jobseeker) ------------------------------------>  same daemon / same store
 ```
 
 - The daemon binds `127.0.0.1` only.
-- Every `/v1/*` route requires the per-install bearer token, or the HttpOnly `js_session` cookie when the daemon itself serves the UI.
+- Every `/v1/*` route requires the per-install bearer token, or a session cookie created by an authenticated `POST /v1/session`.
+- Unauthenticated responses never include the install token. The Host header must be `127.0.0.1` or `localhost` on the bound port. Browser origins are limited to the Tauri origin and the Vite dev server.
 - The token lives in `~/.jobseeker-v2/daemon.token` with mode `0600` where the OS honours it.
-- API keys never go in settings JSON, logs, or the Markdown mirror.
+- API keys go to the OS keychain. If the keychain is unavailable, storing a key fails. Environment variables `JOBSEEKER_KEY_<PROVIDER>` may be read. Keys are never written to a plaintext fallback file.
+- The desktop app starts a bundled Node sidecar and stops it on exit. The daemon-served browser UI is development-only and off by default.
 
 ## Storage
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { api } from "./lib/api";
+import { api, establishDevSession, resolveConnection } from "./lib/api";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
+import { EmptyPage } from "./pages/EmptyPage";
 import { PeoplePage } from "./pages/PeoplePage";
 import { PipelinePage } from "./pages/PipelinePage";
 import { PrivacyPage } from "./pages/PrivacyPage";
@@ -8,7 +9,8 @@ import { RolesPage } from "./pages/RolesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TodayPage } from "./pages/TodayPage";
 
-export type Route = "today" | "roles" | "pipeline" | "approvals" | "people" | "privacy" | "settings";
+export type Route =
+  "today" | "roles" | "pipeline" | "approvals" | "people" | "privacy" | "settings";
 
 const NAV: { id: Route; label: string }[] = [
   { id: "today", label: "Today" },
@@ -23,30 +25,37 @@ export function App() {
   const [route, setRoute] = useState<Route>("today");
   const [roleId, setRoleId] = useState<string | null>(null);
   const [approvalId, setApprovalId] = useState<string | null>(null);
-  const [name, setName] = useState("Alex Carter");
+  const [name, setName] = useState("Job seeker");
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [empty, setEmpty] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [needsToken, setNeedsToken] = useState(false);
+  const [tokenInput, setTokenInput] = useState("");
+
+  const boot = async () => {
+    try {
+      const conn = await resolveConnection();
+      if (!conn.token && !("__TAURI_INTERNALS__" in window)) {
+        setNeedsToken(true);
+        return;
+      }
+      if (conn.token && !("__TAURI_INTERNALS__" in window)) {
+        await establishDevSession(conn.token);
+      }
+      const status = await api<{ empty: boolean }>("/v1/status");
+      const today = await api<{ profile: { display_name: string | null } }>("/v1/today");
+      setEmpty(status.empty);
+      setName(today.profile.display_name || "Job seeker");
+      setNeedsToken(false);
+      setReady(true);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not reach the local daemon");
+    }
+  };
 
   useEffect(() => {
-    const boot = async () => {
-      try {
-        const status = await api<{ counts: Record<string, number> }>("/v1/status").catch(() => null);
-        if (!status) {
-          await api("/v1/today");
-        }
-        const today = await api<{ profile: { display_name: string | null }; brief: unknown }>(
-          "/v1/today",
-        );
-        if (!today.brief) {
-          await api("/v1/seed", { method: "POST" });
-        }
-        const refreshed = await api<{ profile: { display_name: string | null } }>("/v1/today");
-        setName(refreshed.profile.display_name || "Alex Carter");
-        setReady(true);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not reach the local daemon");
-      }
-    };
     void boot();
   }, []);
 
@@ -99,32 +108,78 @@ export function App() {
             <span className="avatar">{initials}</span>
             <span>
               <strong>{name}</strong>
-              <em>Sample profile</em>
+              <em>Local profile</em>
             </span>
           </button>
         </div>
       </aside>
       <main className="main">
-        {error ? (
-          <div className="banner error">
-            {error}. If the daemon is not running, start it with <code>npm run dev:daemon</code> from{" "}
-            <code>v2/</code>.
-          </div>
+        {needsToken ? (
+          <form
+            className="card stack"
+            onSubmit={(event) => {
+              event.preventDefault();
+              sessionStorage.setItem("jobseeker.token", tokenInput.trim());
+              void boot();
+            }}
+          >
+            <h1>Development sign-in</h1>
+            <p>
+              Paste the daemon token from the local token file. It is not kept in the address bar.
+            </p>
+            <input
+              type="password"
+              value={tokenInput}
+              onChange={(event) => setTokenInput(event.target.value)}
+              placeholder="Daemon token"
+            />
+            <button className="btn primary" type="submit">
+              Continue
+            </button>
+          </form>
         ) : null}
-        {!ready && !error ? <p className="muted pad">Loading local memory…</p> : null}
-        {ready && route === "today" ? (
-          <TodayPage onOpenRole={openRole} onOpenApproval={openApproval} />
+        {error ? <div className="banner error">{error}</div> : null}
+        {notice ? <div className="banner">{notice}</div> : null}
+        {!ready && !error && !needsToken ? (
+          <p className="muted pad">Loading local memory…</p>
         ) : null}
-        {ready && route === "roles" ? (
-          <RolesPage selectedId={roleId} onSelect={setRoleId} />
+        {ready && empty ? (
+          <EmptyPage
+            onLoaded={async () => {
+              await boot();
+              setRoute("today");
+            }}
+          />
+        ) : null}
+        {ready && !empty && route === "today" ? (
+          <TodayPage
+            onOpenRole={openRole}
+            onOpenApproval={openApproval}
+            onOpenPipeline={() => setRoute("pipeline")}
+            onNotice={setNotice}
+          />
+        ) : null}
+        {ready && !empty && route === "roles" ? (
+          <RolesPage
+            selectedId={roleId}
+            onSelect={setRoleId}
+            onOpenApproval={openApproval}
+            onNotice={setNotice}
+          />
         ) : null}
         {ready && route === "pipeline" ? <PipelinePage /> : null}
-        {ready && route === "approvals" ? (
+        {ready && !empty && route === "approvals" ? (
           <ApprovalsPage selectedId={approvalId} onSelect={setApprovalId} />
         ) : null}
         {ready && route === "people" ? <PeoplePage /> : null}
         {ready && route === "privacy" ? <PrivacyPage /> : null}
-        {ready && route === "settings" ? <SettingsPage /> : null}
+        {ready && route === "settings" ? (
+          <SettingsPage
+            onImported={async () => {
+              await boot();
+            }}
+          />
+        ) : null}
       </main>
     </div>
   );
@@ -142,7 +197,13 @@ function NavIcon({ name }: { name: Route }) {
   };
   return (
     <svg className="nav-svg" viewBox="0 0 24 24" aria-hidden="true">
-      <path d={paths[name]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <path
+        d={paths[name]}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }

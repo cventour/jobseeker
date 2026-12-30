@@ -11,6 +11,16 @@ interface BriefItem {
   relatedId?: string;
 }
 
+interface Role {
+  id: string;
+  title: string;
+  company_name: string;
+  cv_match: number | null;
+  location: string | null;
+  work_mode: string | null;
+  market: string | null;
+}
+
 interface TodayData {
   brief: {
     headline: string;
@@ -24,23 +34,21 @@ interface TodayData {
     sent: number;
     note?: string;
   } | null;
-  otherRoles: {
-    id: string;
-    title: string;
-    company_name: string;
-    cv_match: number | null;
-    location: string | null;
-    work_mode: string | null;
-  }[];
-  settings: { timezone: string };
+  roles: Role[];
+  otherRoles: Role[];
+  settings: { timezone: string; taskModels: { morningBrief: { provider: string; model: string } } };
 }
 
 export function TodayPage({
   onOpenRole,
   onOpenApproval,
+  onOpenPipeline,
+  onNotice,
 }: {
   onOpenRole: (id: string) => void;
   onOpenApproval: (id: string) => void;
+  onOpenPipeline: () => void;
+  onNotice: (message: string) => void;
 }) {
   const [data, setData] = useState<TodayData | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,7 +68,22 @@ export function TodayPage({
     }
   };
 
-  if (!data?.brief) return <p className="muted pad">No brief yet.</p>;
+  if (!data) return <p className="muted pad">Loading today…</p>;
+  if (!data.brief) {
+    return (
+      <div>
+        <header className="page-head">
+          <div>
+            <h1>Today — Morning Brief</h1>
+            <p>No brief yet. Run a read-only morning brief when you are ready.</p>
+          </div>
+          <button className="btn primary" onClick={() => void runNow()} disabled={busy}>
+            {busy ? "Running…" : "Run now"}
+          </button>
+        </header>
+      </div>
+    );
+  }
 
   const finished = data.run?.finished_at
     ? new Date(data.run.finished_at).toLocaleTimeString("en-GB", {
@@ -68,7 +91,9 @@ export function TodayPage({
         minute: "2-digit",
         timeZone: data.settings.timezone,
       })
-    : "07:12";
+    : null;
+  const channelCount = data.receipt?.channels.length ?? 0;
+  const briefModel = data.settings.taskModels.morningBrief;
 
   return (
     <div className="today">
@@ -76,6 +101,9 @@ export function TodayPage({
         <div>
           <h1>Today — Morning Brief</h1>
           <p>{data.brief.summary}</p>
+          <p className="provider-note">
+            Morning brief text is sent to {briefModel.provider} / {briefModel.model}.
+          </p>
         </div>
         <div className="head-actions">
           <span className="pill ok">Read-only run</span>
@@ -91,7 +119,9 @@ export function TodayPage({
             <i /> {label}
           </span>
         ))}
-        <span className="muted run-time">Last run completed at {finished} Dubai time</span>
+        <span className="muted run-time">
+          {finished ? `Last run completed at ${finished}` : "No run completed yet"}
+        </span>
       </div>
 
       <div className="today-grid">
@@ -99,35 +129,79 @@ export function TodayPage({
           <h2>
             Needs You Today <span>{data.brief.needsYou.length} items</span>
           </h2>
-          {data.brief.needsYou.map((item) => (
-            <article key={item.id} className="card need">
-              <div>
-                <h3>{item.title}</h3>
-                <p>{item.detail}</p>
-                <div className="tags">
-                  {item.kind === "followup" ? <span className="tag blue">Email draft ready</span> : null}
-                  {item.priority === "high" ? <span className="tag amber">High priority</span> : null}
-                  {item.kind === "role" ? <span className="tag blue">91% match</span> : null}
-                  {item.kind === "role" ? <span className="tag green">Security</span> : null}
-                  {item.kind === "interview" ? <span className="tag blue">Calendar</span> : null}
-                  {item.kind === "interview" ? <span className="tag slate">Interview</span> : null}
+          {data.brief.needsYou.map((item) => {
+            const role = data.roles.find((entry) => entry.id === item.relatedId);
+            return (
+              <article key={item.id} className="card need">
+                <div>
+                  <h3>{item.title}</h3>
+                  <p>{item.detail}</p>
+                  <div className="tags">
+                    {item.kind === "followup" ? (
+                      <span className="tag blue">Email draft ready</span>
+                    ) : null}
+                    {item.priority === "high" ? (
+                      <span className="tag amber">High priority</span>
+                    ) : null}
+                    {item.kind === "role" && role?.cv_match != null ? (
+                      <span className="tag blue">{Math.round(role.cv_match * 100)}% match</span>
+                    ) : null}
+                    {item.kind === "role" && role?.market ? (
+                      <span className="tag green">{role.market}</span>
+                    ) : null}
+                    {item.kind === "interview" ? <span className="tag blue">Calendar</span> : null}
+                    {item.kind === "interview" ? (
+                      <span className="tag slate">Interview</span>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-              <div className="need-actions">
-                {item.kind === "followup" ? <button className="btn ghost">Snooze</button> : null}
-                {item.kind === "role" ? <button className="btn ghost">Pass</button> : null}
-                <button
-                  className="btn primary"
-                  onClick={() => {
-                    if (item.kind === "role" && item.relatedId) onOpenRole(item.relatedId);
-                    else if (item.relatedId) onOpenApproval(item.relatedId);
-                  }}
-                >
-                  {item.actionLabel}
-                </button>
-              </div>
-            </article>
-          ))}
+                <div className="need-actions">
+                  {item.kind === "followup" ? (
+                    <button
+                      className="btn ghost"
+                      onClick={() =>
+                        void api(`/v1/tasks/${item.relatedId}/snooze`, {
+                          method: "POST",
+                        })
+                          .then(() => {
+                            onNotice("Follow-up snoozed.");
+                            return load();
+                          })
+                          .catch(() => onNotice("No matching task to snooze."))
+                      }
+                    >
+                      Snooze
+                    </button>
+                  ) : null}
+                  {item.kind === "role" ? (
+                    <button
+                      className="btn ghost"
+                      onClick={() =>
+                        void api(`/v1/roles/${item.relatedId}/pass`, { method: "POST" }).then(
+                          () => {
+                            onNotice("Role passed.");
+                            return load();
+                          },
+                        )
+                      }
+                    >
+                      Pass
+                    </button>
+                  ) : null}
+                  <button
+                    className="btn primary"
+                    onClick={() => {
+                      if (item.kind === "role" && item.relatedId) onOpenRole(item.relatedId);
+                      else if (item.kind === "interview") onOpenPipeline();
+                      else if (item.relatedId) onOpenApproval(item.relatedId);
+                    }}
+                  >
+                    {item.actionLabel}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
 
           <h2 className="later">Other new roles</h2>
           {data.otherRoles.map((role) => (
@@ -145,7 +219,9 @@ export function TodayPage({
         <aside className="rail">
           <section className="card">
             <h3>Last Run Receipt</h3>
-            <p className="receipt-lead">4 channels synced, {data.receipt?.sent ?? 0} sent</p>
+            <p className="receipt-lead">
+              {channelCount} channels synced, {data.receipt?.sent ?? 0} sent
+            </p>
             <ul className="receipt">
               {(data.receipt?.channels ?? []).map((channel) => (
                 <li key={channel.id}>

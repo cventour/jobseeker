@@ -15,6 +15,16 @@ interface Role {
   duplicate_of: string | null;
 }
 
+function postedLabel(foundDate: string | null): string {
+  if (!foundDate) return "Posting date unknown";
+  const found = new Date(`${foundDate}T00:00:00Z`);
+  if (Number.isNaN(found.getTime())) return `Found ${foundDate}`;
+  const days = Math.max(0, Math.round((Date.now() - found.getTime()) / 86400000));
+  if (days === 0) return "Posted today";
+  if (days === 1) return "Posted 1 day ago";
+  return `Posted ${days} days ago`;
+}
+
 interface Fit {
   matchPercent: number;
   verdict: string;
@@ -29,15 +39,20 @@ interface Fit {
 export function RolesPage({
   selectedId,
   onSelect,
+  onOpenApproval,
+  onNotice,
 }: {
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onOpenApproval: (id: string) => void;
+  onNotice: (message: string) => void;
 }) {
   const [roles, setRoles] = useState<Role[]>([]);
   const [filter, setFilter] = useState<"all" | "saved" | "remote">("all");
   const [q, setQ] = useState("");
   const [detail, setDetail] = useState<{ role: Role; fit: Fit | null } | null>(null);
-  const [providerNote, setProviderNote] = useState("mock / mock-strong");
+  const [providerNote, setProviderNote] = useState("the selected provider");
+  const [cvName, setCvName] = useState("Security Architecture CV");
 
   const load = async () => {
     const params = new URLSearchParams();
@@ -51,11 +66,13 @@ export function RolesPage({
       onSelect(id);
       setDetail(await api(`/v1/roles/${id}`));
     }
-    const settings = await api<{ settings: { taskModels: { cvFit: { provider: string; model: string } } } }>(
-      "/v1/settings",
-    );
+    const settings = await api<{
+      settings: { taskModels: { cvFit: { provider: string; model: string } } };
+      profile: { cv_filename: string | null };
+    }>("/v1/settings");
     const choice = settings.settings.taskModels.cvFit;
     setProviderNote(`${choice.provider} / ${choice.model}`);
+    setCvName(settings.profile.cv_filename || "Security Architecture CV");
   };
 
   useEffect(() => {
@@ -74,12 +91,14 @@ export function RolesPage({
           <h1>Role Detail & CV Fit Review</h1>
           <p>See why a role fits, which CV to use, and anything you should check first.</p>
         </div>
-        {selected?.job_url ? (
+        {selected?.job_url && /^https?:\/\//.test(selected.job_url) ? (
           <a className="btn ghost" href={selected.job_url} target="_blank" rel="noreferrer">
             View job posting
           </a>
         ) : (
-          <button className="btn ghost">View job posting</button>
+          <button className="btn ghost" disabled>
+            View job posting
+          </button>
         )}
       </header>
 
@@ -97,7 +116,11 @@ export function RolesPage({
                 ["remote", "Remote"],
               ] as const
             ).map(([id, label]) => (
-              <button key={id} className={filter === id ? "chip active" : "chip"} onClick={() => setFilter(id)}>
+              <button
+                key={id}
+                className={filter === id ? "chip active" : "chip"}
+                onClick={() => setFilter(id)}
+              >
                 {label}
               </button>
             ))}
@@ -132,10 +155,12 @@ export function RolesPage({
           <section className="role-detail">
             <h2 className="role-title">{selected.title}</h2>
             <p className="muted">
-              {selected.company_name} · {selected.location} · Posted 2 days ago
+              {selected.company_name} · {selected.location} · {postedLabel(selected.found_date)}
             </p>
             <div className="tags">
-              <span className="tag green">Live job posting</span>
+              <span className="tag green">
+                {selected.live ? "Live job posting" : "Posting not rechecked"}
+              </span>
               <span className="tag green">{fit?.duplicateNote ?? "No duplicate found"}</span>
               <span className="muted small">Source: {selected.source ?? "manual"}</span>
             </div>
@@ -184,10 +209,28 @@ export function RolesPage({
             <section className="card cv-row">
               <div>
                 <span className="muted small">Recommended CV</span>
-                <strong className="cv-name">{fit?.recommendedCv ?? "Security Architecture CV"}</strong>
-                <p>{fit?.recommendedCvReason ?? "Best match for this role's architecture and cloud requirements."}</p>
+                <strong className="cv-name">{fit?.recommendedCv ?? cvName}</strong>
+                <p>
+                  {fit?.recommendedCvReason ??
+                    "Best match for this role's architecture and cloud requirements."}
+                </p>
               </div>
-              <button className="btn ghost">Change CV</button>
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  const next = window.prompt("CV filename to use for this search", cvName);
+                  if (!next) return;
+                  void api("/v1/profile", {
+                    method: "PUT",
+                    body: JSON.stringify({ cvFilename: next }),
+                  }).then(() => {
+                    setCvName(next);
+                    onNotice(`CV set to ${next}.`);
+                  });
+                }}
+              >
+                Change CV
+              </button>
             </section>
 
             <footer className="role-foot">
@@ -195,24 +238,27 @@ export function RolesPage({
               <div>
                 <button
                   className="btn ghost"
-                  onClick={() => void api(`/v1/roles/${selected.id}/save`, { method: "POST" }).then(load)}
+                  onClick={() =>
+                    void api(`/v1/roles/${selected.id}/save`, { method: "POST" }).then(load)
+                  }
                 >
                   Save for Later
                 </button>
                 <button
                   className="btn primary"
                   onClick={() =>
-                    void api("/v1/outbound", {
-                      method: "POST",
-                      body: JSON.stringify({
-                        kind: "apply",
-                        channel: "careers",
-                        recipient: selected.company_name,
-                        subject: selected.title,
-                        body: `Draft application for ${selected.title} at ${selected.company_name}.`,
-                        relatedId: selected.id,
-                        summary: `Job application · ${selected.company_name} · ${selected.title}`,
-                      }),
+                    void api<{ approval: { id: string }; created: boolean }>(
+                      `/v1/roles/${selected.id}/draft`,
+                      {
+                        method: "POST",
+                      },
+                    ).then((result) => {
+                      onNotice(
+                        result.created
+                          ? "Draft queued for your approval. Nothing was sent."
+                          : "A draft for this role is already waiting for you.",
+                      );
+                      onOpenApproval(result.approval.id);
                     })
                   }
                 >

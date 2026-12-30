@@ -4,8 +4,10 @@ Local daemon, CLI, and Tauri desktop app. v0.7 in the repository root is unchang
 
 ## Requirements
 
-- Node.js 22.13 or newer (`node:sqlite` with FTS5)
-- For the desktop shell: Rust stable, plus the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS
+- Node.js 22.13 or newer for development (`node:sqlite` with FTS5)
+- For the desktop shell: Rust stable, plus the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/)
+
+The packaged desktop app bundles Node and the daemon as a sidecar. End users do not need a system Node install.
 
 ## Run on macOS or Windows
 
@@ -15,31 +17,34 @@ From this `v2/` directory:
 npm install
 npm test
 npm run build:daemon
-npm run seed --workspace=@jobseeker/daemon
 ```
 
-Start the daemon (seeds sample data on first UI load if the store is empty):
+A fresh install starts empty. Load sample data only on purpose:
 
 ```bash
-npm run dev:daemon
+npx jobseeker seed --workspace=@jobseeker/daemon
 ```
 
-In a second terminal, start the UI:
+Desktop shell (starts the bundled sidecar daemon and stops it when the app exits):
 
 ```bash
-npm run dev:desktop
+npm run prepare:sidecar
+npm run tauri -w @jobseeker/desktop -- dev
 ```
 
-Open `http://127.0.0.1:5173/?token=TOKEN`, where `TOKEN` is the contents of:
+The daemon-served browser UI is a development convenience only. It is off unless you pass `--dev-ui`:
+
+```bash
+npm run build -w @jobseeker/desktop
+node packages/daemon/dist/cli.js daemon --dev-ui --ui apps/desktop/dist
+```
+
+Then open `http://127.0.0.1:47821` and paste the token from:
 
 - macOS: `~/.jobseeker-v2/daemon.token`
 - Windows: `%USERPROFILE%\.jobseeker-v2\daemon.token`
 
-Or run the desktop shell (starts the daemon when it can find `packages/daemon/dist/cli.js`):
-
-```bash
-npm run tauri -w @jobseeker/desktop -- dev
-```
+Do not put the token in the URL.
 
 CLI examples:
 
@@ -52,12 +57,15 @@ npx jobseeker brief
 npx jobseeker approvals
 ```
 
-On Windows PowerShell the same commands work from `v2\`. Use `$env:USERPROFILE\.jobseeker-v2\daemon.token` for the token file.
-
 ## Tests
 
 ```bash
+npm ci
 npm test
 ```
 
-Covers the store and FTS search, the Markdown mirror, the v0.7 importer, the mock provider adapter, the approval gate, and API authentication.
+`npm test` builds `@jobseeker/core` first, so it works on a clean checkout.
+
+## Code signing
+
+Signing is deferred. `tauri.conf.json` leaves macOS `signingIdentity` and Windows `certificateThumbprint` null. When certificates exist, set those fields and provide Apple notarization credentials in CI. Unsigned debug builds are enough for this phase.

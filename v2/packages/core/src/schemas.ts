@@ -98,7 +98,14 @@ export const ManualRoleSchema = z.object({
   company: z.string().min(1).max(160),
   title: z.string().min(1).max(160),
   location: z.string().max(160).optional(),
-  jobUrl: z.string().url().max(500).optional(),
+  jobUrl: z
+    .string()
+    .url()
+    .max(500)
+    .refine((value) => value.startsWith("http://") || value.startsWith("https://"), {
+      message: "Job URL must be http or https",
+    })
+    .optional(),
   source: z.string().max(80).optional(),
   description: z.string().max(20000).optional(),
 });
@@ -132,11 +139,11 @@ export const SettingsPatchSchema = z.object({
     .optional(),
   providers: z
     .object({
-      anthropic: z.object({ enabled: z.boolean(), baseUrl: z.string().url().optional() }).optional(),
-      openai: z.object({ enabled: z.boolean(), baseUrl: z.string().url().optional() }).optional(),
-      "openai-compatible": z
-        .object({ enabled: z.boolean(), baseUrl: z.string().url() })
+      anthropic: z
+        .object({ enabled: z.boolean(), baseUrl: z.string().url().optional() })
         .optional(),
+      openai: z.object({ enabled: z.boolean(), baseUrl: z.string().url().optional() }).optional(),
+      "openai-compatible": z.object({ enabled: z.boolean(), baseUrl: z.string().url() }).optional(),
       ollama: z.object({ enabled: z.boolean(), baseUrl: z.string().url() }).optional(),
       lmstudio: z.object({ enabled: z.boolean(), baseUrl: z.string().url() }).optional(),
     })
@@ -146,5 +153,20 @@ export type SettingsPatch = z.infer<typeof SettingsPatchSchema>;
 
 export const ProviderKeySchema = z.object({
   provider: ProviderIdSchema,
-  apiKey: z.string().min(1).max(400),
+  apiKey: z.string().min(1).max(2500),
+});
+
+export const ApprovalEditSchema = z.object({
+  body: z.string().min(1).max(20000),
+  subject: z.string().max(200).optional(),
+});
+
+export const ImportPathSchema = z.object({
+  path: z.string().min(1).max(1000),
+});
+
+export const ProfilePatchSchema = z.object({
+  displayName: z.string().min(1).max(80).optional(),
+  cvFilename: z.string().min(1).max(200).optional(),
+  cvText: z.string().max(100000).optional(),
 });

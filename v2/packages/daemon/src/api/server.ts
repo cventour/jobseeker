@@ -2,17 +2,30 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import {
+  ApprovalEditSchema,
+  ImportPathSchema,
   ManualRoleSchema,
   OutboundRequestSchema,
+  ProfilePatchSchema,
   ProviderKeySchema,
   SettingsPatchSchema,
   assertSafeId,
 } from "@jobseeker/core";
-import { authorize, isLoopbackAddress } from "../auth.js";
+import { ZodError } from "zod";
+import {
+  authorize,
+  createSession,
+  extractBearer,
+  hostAllowed,
+  isLoopbackAddress,
+  originAllowed,
+  timingSafeEqualString,
+} from "../auth.js";
 import { importV07 } from "../import/v07.js";
+import { HttpError, badRequest, conflict, notFound } from "../http-error.js";
 import { logLine } from "../log.js";
 import { providerAccount } from "../secrets/keychain.js";
-import { seedSample } from "../seed/sample.js";
+import { seedSample, storeIsEmpty } from "../seed/sample.js";
 import { applySettingsPatch, loadSettings } from "../settings.js";
 import { reviewCvFit } from "../workflows/cv-fit.js";
 import { runMorningBrief } from "../workflows/morning-brief.js";
@@ -24,20 +37,26 @@ import { writePrivateFile } from "../paths.js";
 export const DEFAULT_PORT = 47821;
 export const DEFAULT_HOST = "127.0.0.1";
 
+export interface ApiOptions {
+  host?: string;
+  port?: number;
+  uiDir?: string;
+  devUi?: boolean;
+}
+
 function send(
   res: http.ServerResponse,
   status: number,
   body: unknown,
   extra: Record<string, string> = {},
 ): void {
-  const json = JSON.stringify(body);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
     "x-content-type-options": "nosniff",
     ...extra,
   });
-  res.end(json);
+  res.end(JSON.stringify(body));
 }
 
 async function readBody(req: http.IncomingMessage): Promise<unknown> {
@@ -45,52 +64,63 @@ async function readBody(req: http.IncomingMessage): Promise<unknown> {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 1_000_000) throw new Error("Body too large");
+    if (size > 1_000_000) throw badRequest("Body too large");
     chunks.push(chunk as Buffer);
   }
   if (chunks.length === 0) return {};
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-
-function originAllowed(req: http.IncomingMessage): boolean {
-  const origin = req.headers.origin;
-  if (!origin) return true;
   try {
-    const url = new URL(origin);
-    return (
-      url.hostname === "127.0.0.1" ||
-      url.hostname === "localhost" ||
-      url.hostname === "tauri.localhost" ||
-      url.protocol === "tauri:"
-    );
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
   } catch {
-    return false;
+    throw badRequest("Request body must be JSON");
   }
 }
 
 function corsHeaders(req: http.IncomingMessage): Record<string, string> {
   const origin = req.headers.origin;
-  if (!origin || !originAllowed(req)) return {};
+  if (!origin || !originAllowed(origin, req.headers.host)) return {};
   return {
     "access-control-allow-origin": origin,
     "access-control-allow-headers": "authorization, content-type",
     "access-control-allow-methods": "GET,POST,PUT,OPTIONS",
-    "access-control-allow-credentials": "true",
     vary: "Origin",
   };
 }
 
-export function createApiServer(runtime: Runtime, uiDir?: string): http.Server {
+function publicError(error: unknown): { status: number; message: string } {
+  if (error instanceof HttpError) return { status: error.status, message: error.message };
+  if (error instanceof ZodError) {
+    return { status: 400, message: error.issues[0]?.message ?? "Invalid request" };
+  }
+  if (error instanceof Error) {
+    if (
+      /Invalid |not found|required|must |only |disabled|Local-only|empty database|http or https/i.test(
+        error.message,
+      )
+    ) {
+      const status = /not found/i.test(error.message) ? 404 : 400;
+      return { status, message: error.message };
+    }
+  }
+  return { status: 500, message: "Request failed" };
+}
+
+export function createApiServer(runtime: Runtime, options: ApiOptions = {}): http.Server {
+  const port = options.port ?? DEFAULT_PORT;
+  const devUi = Boolean(options.devUi && options.uiDir);
   return http.createServer(async (req, res) => {
+    const cors = corsHeaders(req);
     try {
-      const remote = req.socket.remoteAddress;
-      if (!isLoopbackAddress(remote)) {
+      if (!isLoopbackAddress(req.socket.remoteAddress)) {
         send(res, 403, { error: "Loopback only" });
         return;
       }
-      const cors = corsHeaders(req);
-      if (!originAllowed(req)) {
-        send(res, 403, { error: "Origin not allowed" }, cors);
+      const boundPort = req.socket.localPort ?? port;
+      if (!hostAllowed(req, boundPort)) {
+        send(res, 403, { error: "Host not allowed" });
+        return;
+      }
+      if (!originAllowed(req.headers.origin, req.headers.host)) {
+        send(res, 403, { error: "Origin not allowed" });
         return;
       }
       if (req.method === "OPTIONS") {
@@ -100,17 +130,27 @@ export function createApiServer(runtime: Runtime, uiDir?: string): http.Server {
       }
 
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
-      if (uiDir && req.method === "GET" && !url.pathname.startsWith("/v1/")) {
-        serveUi(uiDir, url.pathname, res, runtime.token);
+      if (devUi && req.method === "GET" && !url.pathname.startsWith("/v1/")) {
+        serveUi(options.uiDir!, url.pathname, res);
         return;
       }
 
-      if (url.pathname === "/v1/health" && req.method === "GET") {
-        if (!authorize(req, runtime.token)) {
+      if (url.pathname === "/v1/session" && req.method === "POST") {
+        const presented = extractBearer(req);
+        if (!presented || !timingSafeEqualString(presented, runtime.token)) {
           send(res, 401, { error: "Unauthorized" }, cors);
           return;
         }
-        send(res, 200, { ok: true, edition: "community" }, cors);
+        const session = createSession();
+        send(
+          res,
+          200,
+          { ok: true },
+          {
+            ...cors,
+            "set-cookie": `js_session=${session}; Path=/; HttpOnly; SameSite=Strict`,
+          },
+        );
         return;
       }
 
@@ -123,13 +163,14 @@ export function createApiServer(runtime: Runtime, uiDir?: string): http.Server {
         return;
       }
 
+      const mutating = req.method !== "GET";
       const result = await route(runtime, req, url);
-      runtime.mirror();
+      if (mutating) runtime.mirror();
       send(res, 200, result, cors);
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Request failed";
-      logLine("api error", { message });
-      send(res, 400, { error: message }, corsHeaders(req));
+      const mapped = publicError(error);
+      if (mapped.status >= 500) logLine("api error", { message: mapped.message });
+      send(res, mapped.status, { error: mapped.message }, cors);
     }
   });
 }
@@ -139,8 +180,15 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   const method = req.method ?? "GET";
   const parts = url.pathname.split("/").filter(Boolean);
 
+  if (method === "GET" && url.pathname === "/v1/health") return { ok: true, edition: "community" };
   if (method === "GET" && url.pathname === "/v1/status") {
-    return { ok: true, counts: store.counts(), home: runtime.paths.home };
+    return {
+      ok: true,
+      counts: store.counts(),
+      empty: storeIsEmpty(store),
+      home: runtime.paths.home,
+      secretsBackend: runtime.secrets.backend,
+    };
   }
   if (method === "GET" && url.pathname === "/v1/today") return todayView(store);
   if (method === "GET" && url.pathname === "/v1/roles") {
@@ -150,23 +198,39 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       q: url.searchParams.get("q") ?? undefined,
     });
   }
-  if (method === "GET" && parts[1] === "roles" && parts[2]) {
+  if (method === "GET" && parts[1] === "roles" && parts[2] && !parts[3]) {
     const view = roleView(store, assertSafeId(parts[2], "role id"));
-    if (!view) throw new Error("Role not found");
+    if (!view) throw notFound("Role not found");
     return view;
   }
   if (method === "POST" && parts[1] === "roles" && parts[2] && parts[3] === "save") {
     const role = store.getRole(assertSafeId(parts[2]));
-    if (!role) throw new Error("Role not found");
+    if (!role) throw notFound("Role not found");
     return store.upsertRole({ ...role, saved: 1, status: "saved" });
   }
   if (method === "POST" && parts[1] === "roles" && parts[2] && parts[3] === "pass") {
     const role = store.getRole(assertSafeId(parts[2]));
-    if (!role) throw new Error("Role not found");
+    if (!role) throw notFound("Role not found");
     return store.upsertRole({ ...role, status: "dismissed" });
   }
   if (method === "POST" && parts[1] === "roles" && parts[2] && parts[3] === "review") {
     return reviewCvFit(store, registry, loadSettings(store), assertSafeId(parts[2]));
+  }
+  if (method === "POST" && parts[1] === "roles" && parts[2] && parts[3] === "draft") {
+    const role = store.getRole(assertSafeId(parts[2]));
+    if (!role) throw notFound("Role not found");
+    const existing = store.findPendingApproval(role.id, "apply");
+    if (existing) return { approval: existing, created: false };
+    const approval = gate.queue({
+      kind: "apply",
+      channel: "careers",
+      recipient: role.company_name,
+      subject: role.title,
+      body: `Draft application for ${role.title} at ${role.company_name}.`,
+      relatedId: role.id,
+      summary: `Job application · ${role.company_name} · ${role.title}`,
+    });
+    return { approval, created: true };
   }
   if (method === "GET" && url.pathname === "/v1/approvals") {
     return {
@@ -174,9 +238,9 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       recent: store.listApprovals().filter((a) => a.status !== "pending" && a.status !== "edited"),
     };
   }
-  if (method === "GET" && parts[1] === "approvals" && parts[2]) {
+  if (method === "GET" && parts[1] === "approvals" && parts[2] && !parts[3]) {
     const row = store.getApproval(assertSafeId(parts[2]));
-    if (!row) throw new Error("Approval not found");
+    if (!row) throw notFound("Approval not found");
     return row;
   }
   if (method === "POST" && parts[1] === "approvals" && parts[2] && parts[3] === "approve") {
@@ -186,9 +250,8 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     return gate.dismiss(assertSafeId(parts[2]));
   }
   if (method === "POST" && parts[1] === "approvals" && parts[2] && parts[3] === "edit") {
-    const body = (await readBody(req)) as { body?: string; subject?: string };
-    if (!body.body) throw new Error("body is required");
-    return gate.edit(assertSafeId(parts[2]), body.body, body.subject);
+    const parsed = ApprovalEditSchema.parse(await readBody(req));
+    return gate.edit(assertSafeId(parts[2]), parsed.body, parsed.subject);
   }
   if (method === "POST" && url.pathname === "/v1/outbound") {
     return gate.queue(OutboundRequestSchema.parse(await readBody(req)));
@@ -196,8 +259,17 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   if (method === "POST" && parts[1] === "outbound" && parts[2] === "execute") {
     gate.execute(assertSafeId(parts[3] ?? "missing"));
   }
+  if (method === "POST" && parts[1] === "tasks" && parts[2] && parts[3] === "snooze") {
+    const id = assertSafeId(parts[2]);
+    const task =
+      store.getTask(id) ??
+      store.listTasks().find((row) => row.related_id === id && row.status === "open");
+    if (!task) throw notFound("Task not found");
+    return store.upsertTask({ ...task, status: "snoozed" });
+  }
   if (method === "GET" && url.pathname === "/v1/pipeline") return store.listApplications();
   if (method === "GET" && url.pathname === "/v1/people") return store.listContacts();
+  if (method === "GET" && url.pathname === "/v1/tasks") return store.listTasks();
   if (method === "GET" && url.pathname === "/v1/audit") return store.listAudit();
   if (method === "GET" && url.pathname === "/v1/search") {
     return store.search(url.searchParams.get("q") ?? "");
@@ -211,7 +283,12 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     for (const provider of ["anthropic", "openai", "openai-compatible", "lmstudio"] as const) {
       keys[provider] = Boolean(await runtime.secrets.get(providerAccount(provider)));
     }
-    return { settings, keysPresent: keys, profile: store.getProfile() };
+    return {
+      settings,
+      keysPresent: keys,
+      profile: store.getProfile(),
+      secretsBackend: runtime.secrets.backend,
+    };
   }
   if (method === "PUT" && url.pathname === "/v1/settings") {
     return applySettingsPatch(store, SettingsPatchSchema.parse(await readBody(req)));
@@ -219,16 +296,29 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   if (method === "PUT" && url.pathname === "/v1/settings/keys") {
     const parsed = ProviderKeySchema.parse(await readBody(req));
     await runtime.secrets.set(providerAccount(parsed.provider), parsed.apiKey);
-    return { ok: true, provider: parsed.provider };
+    return { ok: true, provider: parsed.provider, backend: runtime.secrets.backend };
+  }
+  if (method === "PUT" && url.pathname === "/v1/profile") {
+    const parsed = ProfilePatchSchema.parse(await readBody(req));
+    return store.setProfile({
+      display_name: parsed.displayName,
+      cv_filename: parsed.cvFilename,
+      cv_text: parsed.cvText,
+    });
   }
   if (method === "POST" && url.pathname === "/v1/seed") {
+    if (!storeIsEmpty(store))
+      throw conflict("Sample data can only be loaded into an empty database");
     seedSample(store);
     return { ok: true, counts: store.counts() };
   }
   if (method === "POST" && url.pathname === "/v1/import/v07") {
-    const body = (await readBody(req)) as { path?: string };
-    if (!body.path) throw new Error("path is required");
-    return importV07(store, path.resolve(body.path));
+    const parsed = ImportPathSchema.parse(await readBody(req));
+    const resolved = path.resolve(parsed.path);
+    if (!fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+      throw badRequest("Import path must be an existing directory");
+    }
+    return importV07(store, resolved);
   }
   if (method === "POST" && url.pathname === "/v1/manual/role") {
     const parsed = ManualRoleSchema.parse(await readBody(req));
@@ -250,28 +340,24 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     runtime.mirror();
     return { path: runtime.paths.mirrorDir };
   }
-  throw new Error("Not found");
+  throw notFound();
 }
 
-function serveUi(uiDir: string, pathname: string, res: http.ServerResponse, token: string): void {
+function serveUi(uiDir: string, pathname: string, res: http.ServerResponse): void {
   const safe = pathname === "/" ? "/index.html" : pathname;
   const file = path.normalize(path.join(uiDir, safe));
-  if (!file.startsWith(path.normalize(uiDir))) {
+  const root = path.normalize(uiDir);
+  if (!file.startsWith(root)) {
     send(res, 403, { error: "Forbidden" });
     return;
   }
-  const target = fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(uiDir, "index.html");
+  const target =
+    fs.existsSync(file) && fs.statSync(file).isFile() ? file : path.join(uiDir, "index.html");
   if (!fs.existsSync(target)) {
     send(res, 404, { error: "UI not built" });
     return;
   }
   const ext = path.extname(target);
-  const headers: Record<string, string> = {
-    "x-content-type-options": "nosniff",
-  };
-  if (path.basename(target) === "index.html") {
-    headers["set-cookie"] = `js_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict`;
-  }
   const types: Record<string, string> = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
@@ -281,24 +367,22 @@ function serveUi(uiDir: string, pathname: string, res: http.ServerResponse, toke
     ".ico": "image/x-icon",
   };
   res.writeHead(200, {
-    ...headers,
     "content-type": types[ext] ?? "application/octet-stream",
     "content-security-policy":
       "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'",
+    "x-content-type-options": "nosniff",
   });
   fs.createReadStream(target).pipe(res);
 }
 
-export function startApi(
-  runtime: Runtime,
-  options?: { host?: string; port?: number; uiDir?: string },
-): Promise<http.Server> {
+export function startApi(runtime: Runtime, options?: ApiOptions): Promise<http.Server> {
   const host = options?.host ?? DEFAULT_HOST;
   const port = options?.port ?? Number(process.env.JOBSEEKER_V2_PORT ?? DEFAULT_PORT);
+  const devUi = options?.devUi ?? process.env.JOBSEEKER_V2_DEV_UI === "1";
   if (host !== "127.0.0.1" && host !== "::1") {
     throw new Error("Daemon must bind to localhost");
   }
-  const server = createApiServer(runtime, options?.uiDir);
+  const server = createApiServer(runtime, { ...options, port, devUi });
   return new Promise((resolve, reject) => {
     server.listen(port, host, () => {
       writePrivateFile(

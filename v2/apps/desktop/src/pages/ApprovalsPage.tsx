@@ -105,7 +105,9 @@ export function ApprovalsPage({
                 <span className="muted small">Pending Approval</span>
                 <h2>{current.summary}</h2>
               </div>
-              <span className="pill blue">{current.kind === "apply" ? "Application draft" : "Gmail draft only"}</span>
+              <span className="pill blue">
+                {current.kind === "apply" ? "Application draft" : "Gmail draft only"}
+              </span>
             </div>
             <dl>
               <div>
@@ -126,13 +128,17 @@ export function ApprovalsPage({
             ) : (
               <pre className="draft-body">{current.body}</pre>
             )}
-            <p className="muted small">Based on the saved contact. The recipient matches your saved contact.</p>
+            <p className="muted small">
+              Based on the saved contact. The recipient matches your saved contact.
+            </p>
             <div className="draft-actions">
               <span>Editing this draft requires a new approval.</span>
               <div>
                 <button
                   className="btn ghost"
-                  onClick={() => void api(`/v1/approvals/${current.id}/dismiss`, { method: "POST" }).then(load)}
+                  onClick={() =>
+                    void api(`/v1/approvals/${current.id}/dismiss`, { method: "POST" }).then(load)
+                  }
                 >
                   Dismiss
                 </button>
@@ -158,7 +164,9 @@ export function ApprovalsPage({
                 )}
                 <button
                   className="btn primary"
-                  onClick={() => void api(`/v1/approvals/${current.id}/approve`, { method: "POST" }).then(load)}
+                  onClick={() =>
+                    void api(`/v1/approvals/${current.id}/approve`, { method: "POST" }).then(load)
+                  }
                 >
                   Approve & Save Draft
                 </button>
@@ -172,7 +180,10 @@ export function ApprovalsPage({
         <div className="privacy-head">
           <div>
             <h2>Privacy & Trust Controls</h2>
-            <p>Records stay on this device. Relevant content is sent to your chosen AI provider only to analyze it.</p>
+            <p>
+              Records stay on this device. Relevant content is sent to your chosen AI provider only
+              to analyze it.
+            </p>
           </div>
           <button className="btn ghost" onClick={() => void api("/v1/mirror")}>
             Export Markdown

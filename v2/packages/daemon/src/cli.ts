@@ -26,9 +26,11 @@ async function main(): Promise<void> {
   try {
     if (cmd === "daemon") {
       const uiDir = arg("--ui") ?? process.env.JOBSEEKER_V2_UI;
+      const devUi = process.argv.includes("--dev-ui") || process.env.JOBSEEKER_V2_DEV_UI === "1";
       await startApi(runtime, {
         port: Number(arg("--port") ?? process.env.JOBSEEKER_V2_PORT ?? DEFAULT_PORT),
-        uiDir,
+        uiDir: devUi ? uiDir : undefined,
+        devUi,
       });
       return;
     }
@@ -63,13 +65,22 @@ async function main(): Promise<void> {
     if (cmd === "review") {
       const id = process.argv[3];
       if (!id) throw new Error("Usage: jobseeker review <id>");
-      const result = await reviewCvFit(runtime.store, runtime.registry, loadSettings(runtime.store), id);
+      const result = await reviewCvFit(
+        runtime.store,
+        runtime.registry,
+        loadSettings(runtime.store),
+        id,
+      );
       runtime.mirror();
       console.log(JSON.stringify(result, null, 2));
       return;
     }
     if (cmd === "brief") {
-      const result = await runMorningBrief(runtime.store, runtime.registry, loadSettings(runtime.store));
+      const result = await runMorningBrief(
+        runtime.store,
+        runtime.registry,
+        loadSettings(runtime.store),
+      );
       runtime.mirror();
       console.log(JSON.stringify(result, null, 2));
       return;
@@ -106,7 +117,7 @@ async function main(): Promise<void> {
     }
     console.log(`JobSeeker 2.0 CLI
 
-  jobseeker daemon [--port 47821] [--home DIR] [--ui DIR]
+  jobseeker daemon [--port 47821] [--home DIR] [--dev-ui] [--ui DIR]
   jobseeker seed
   jobseeker import-v07 <data-dir>
   jobseeker today

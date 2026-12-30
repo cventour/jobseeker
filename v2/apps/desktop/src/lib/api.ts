@@ -13,27 +13,59 @@ async function tauriConnection(): Promise<DaemonConnection | null> {
   return await invoke<DaemonConnection>("daemon_connection");
 }
 
+function takeUrlToken(): string {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("token") ?? "";
+  if (token) {
+    params.delete("token");
+    const next = `${window.location.pathname}${params.toString() ? `?${params}` : ""}${window.location.hash}`;
+    window.history.replaceState({}, "", next);
+  }
+  return token;
+}
+
 export async function resolveConnection(): Promise<DaemonConnection> {
   const fromTauri = await tauriConnection();
   if (fromTauri?.token) return fromTauri;
-  const token =
-    sessionStorage.getItem("jobseeker.token") ||
-    new URLSearchParams(window.location.search).get("token") ||
-    "";
+  const token = sessionStorage.getItem("jobseeker.token") || takeUrlToken();
   if (token) sessionStorage.setItem("jobseeker.token", token);
   return { baseUrl: "", token };
 }
 
+export async function establishDevSession(token: string): Promise<void> {
+  const response = await fetch("/v1/session", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+    credentials: "include",
+  });
+  if (!response.ok) throw new Error("Could not start a development session");
+  sessionStorage.setItem("jobseeker.token", token);
+}
+
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (inTauri()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<T>("daemon_request", {
+      method: init.method ?? "GET",
+      path,
+      body: typeof init.body === "string" ? init.body : null,
+    });
+  }
   const conn = await resolveConnection();
   const headers = new Headers(init.headers);
   if (conn.token) headers.set("authorization", `Bearer ${conn.token}`);
   if (init.body && !headers.has("content-type")) headers.set("content-type", "application/json");
-  const response = await fetch(`${conn.baseUrl}${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${conn.baseUrl}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "network error";
+    throw new Error(`Could not reach the local daemon (${detail})`);
+  }
   const body = (await response.json()) as T & { error?: string };
   if (!response.ok) throw new Error(body.error || `Request failed (${response.status})`);
   return body;

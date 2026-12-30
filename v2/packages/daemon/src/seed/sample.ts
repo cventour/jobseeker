@@ -2,8 +2,14 @@ import type { JobStore } from "../db/store.js";
 import { nowIso } from "../db/sqlite.js";
 import { DEFAULT_SETTINGS, saveSettings } from "../settings.js";
 
+export function storeIsEmpty(store: JobStore): boolean {
+  return Object.values(store.counts()).every((count) => count === 0);
+}
+
 export function seedSample(store: JobStore): void {
-  store.clearAll();
+  if (!storeIsEmpty(store)) {
+    throw new Error("Sample data can only be loaded into an empty database");
+  }
   saveSettings(store, { ...DEFAULT_SETTINGS, displayName: "Alex Carter" });
   store.setProfile({
     display_name: "Alex Carter",
@@ -23,11 +29,36 @@ export function seedSample(store: JobStore): void {
     market: "Cybersecurity",
     tier: 1,
   });
-  store.upsertCompany({ id: "co_nexus", name: "Nexus Cyber", hq: "Remote (UAE)", market: "Cybersecurity" });
-  store.upsertCompany({ id: "co_apex", name: "Apex Global", hq: "Dubai, UAE", market: "Cybersecurity" });
-  store.upsertCompany({ id: "co_oasis", name: "Oasis Tech", hq: "Dubai, UAE", market: "Cybersecurity" });
-  store.upsertCompany({ id: "co_aegis", name: "Aegis Networks", hq: "Dubai, UAE", market: "Cybersecurity" });
-  store.upsertCompany({ id: "co_helios", name: "Helios Data", hq: "Abu Dhabi, UAE", market: "Cybersecurity" });
+  store.upsertCompany({
+    id: "co_nexus",
+    name: "Nexus Cyber",
+    hq: "Remote (UAE)",
+    market: "Cybersecurity",
+  });
+  store.upsertCompany({
+    id: "co_apex",
+    name: "Apex Global",
+    hq: "Dubai, UAE",
+    market: "Cybersecurity",
+  });
+  store.upsertCompany({
+    id: "co_oasis",
+    name: "Oasis Tech",
+    hq: "Dubai, UAE",
+    market: "Cybersecurity",
+  });
+  store.upsertCompany({
+    id: "co_aegis",
+    name: "Aegis Networks",
+    hq: "Dubai, UAE",
+    market: "Cybersecurity",
+  });
+  store.upsertCompany({
+    id: "co_helios",
+    name: "Helios Data",
+    hq: "Abu Dhabi, UAE",
+    market: "Cybersecurity",
+  });
 
   store.upsertRole({
     id: "role_northwind_psa",

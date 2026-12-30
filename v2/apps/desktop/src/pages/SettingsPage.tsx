@@ -9,14 +9,17 @@ interface SettingsPayload {
     providers: Record<string, { enabled: boolean; baseUrl?: string }>;
   };
   keysPresent: Record<string, boolean>;
+  secretsBackend: string;
 }
 
 const PROVIDERS = ["anthropic", "openai", "openai-compatible", "ollama", "lmstudio"] as const;
 
-export function SettingsPage() {
+export function SettingsPage({ onImported }: { onImported?: () => Promise<void> }) {
   const [data, setData] = useState<SettingsPayload | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<string | null>(null);
+  const [importPath, setImportPath] = useState("");
+  const [manual, setManual] = useState({ company: "", title: "", jobUrl: "" });
 
   const load = async () => setData(await api<SettingsPayload>("/v1/settings"));
   useEffect(() => {
@@ -51,7 +54,10 @@ export function SettingsPage() {
         <label className="toggle">
           <span>
             <strong>Local-only mode</strong>
-            <em>Blocks Anthropic, OpenAI, and other cloud endpoints. Ollama or LM Studio stay available.</em>
+            <em>
+              Blocks Anthropic, OpenAI, and other cloud endpoints. Ollama or LM Studio stay
+              available.
+            </em>
           </span>
           <input
             type="checkbox"
@@ -109,7 +115,8 @@ export function SettingsPage() {
               }
             />
             <span className="muted small">
-              Sends text to {data.settings.localOnly ? "a local model" : `${choice.provider} / ${choice.model}`}
+              Sends text to{" "}
+              {data.settings.localOnly ? "a local model" : `${choice.provider} / ${choice.model}`}
             </span>
           </div>
         ))}
@@ -121,7 +128,11 @@ export function SettingsPage() {
 
       <section className="card stack">
         <h2>Provider keys</h2>
-        <p className="muted">Keys are written to the OS keychain. They are never shown again and never logged.</p>
+        <p className="muted">
+          Keys are stored in the OS keychain ({data.secretsBackend}). If the keychain is
+          unavailable, JobSeeker refuses to save the key. Environment variables such as
+          JOBSEEKER_KEY_ANTHROPIC can still be read. Keys are never shown again and never logged.
+        </p>
         {(["anthropic", "openai", "openai-compatible", "lmstudio"] as const).map((provider) => (
           <div key={provider} className="model-row keys">
             <strong>{provider}</strong>
@@ -137,16 +148,116 @@ export function SettingsPage() {
                 void api("/v1/settings/keys", {
                   method: "PUT",
                   body: JSON.stringify({ provider, apiKey: keys[provider] }),
-                }).then(() => {
-                  setKeys({ ...keys, [provider]: "" });
-                  return load();
                 })
+                  .then(() => {
+                    setKeys({ ...keys, [provider]: "" });
+                    setSaved("Key stored in the OS keychain.");
+                    return load();
+                  })
+                  .catch((err: Error) => setSaved(err.message))
               }
             >
               Store key
             </button>
           </div>
         ))}
+      </section>
+
+      <section className="card stack">
+        <h2>Local model endpoints</h2>
+        <p className="muted">Local-only mode accepts loopback URLs only.</p>
+        {(["ollama", "lmstudio", "openai-compatible"] as const).map((provider) => (
+          <label key={provider} className="model-row keys">
+            <strong>{provider}</strong>
+            <input
+              value={data.settings.providers[provider]?.baseUrl ?? ""}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  settings: {
+                    ...data.settings,
+                    providers: {
+                      ...data.settings.providers,
+                      [provider]: {
+                        ...data.settings.providers[provider],
+                        enabled: data.settings.providers[provider]?.enabled ?? false,
+                        baseUrl: e.target.value,
+                      },
+                    },
+                  },
+                })
+              }
+            />
+          </label>
+        ))}
+        <button
+          className="btn ghost"
+          onClick={() =>
+            void api("/v1/settings", {
+              method: "PUT",
+              body: JSON.stringify({ providers: data.settings.providers }),
+            }).then(() => setSaved("Endpoint URLs saved."))
+          }
+        >
+          Save endpoints
+        </button>
+      </section>
+
+      <section className="card stack">
+        <h2>Import</h2>
+        <input
+          value={importPath}
+          onChange={(e) => setImportPath(e.target.value)}
+          placeholder="Path to a v0.7 data folder"
+        />
+        <button
+          className="btn ghost"
+          onClick={() =>
+            void api("/v1/import/v07", {
+              method: "POST",
+              body: JSON.stringify({ path: importPath }),
+            })
+              .then(() => onImported?.())
+              .then(() => setSaved("Imported v0.7 data."))
+              .catch((err: Error) => setSaved(err.message))
+          }
+        >
+          Import v0.7 folder
+        </button>
+        <div className="model-row">
+          <input
+            placeholder="Company"
+            value={manual.company}
+            onChange={(e) => setManual({ ...manual, company: e.target.value })}
+          />
+          <input
+            placeholder="Role title"
+            value={manual.title}
+            onChange={(e) => setManual({ ...manual, title: e.target.value })}
+          />
+          <input
+            placeholder="https:// job URL"
+            value={manual.jobUrl}
+            onChange={(e) => setManual({ ...manual, jobUrl: e.target.value })}
+          />
+          <button
+            className="btn ghost"
+            onClick={() =>
+              void api("/v1/manual/role", {
+                method: "POST",
+                body: JSON.stringify({
+                  company: manual.company,
+                  title: manual.title,
+                  jobUrl: manual.jobUrl || undefined,
+                }),
+              })
+                .then(() => setSaved("Role added."))
+                .catch((err: Error) => setSaved(err.message))
+            }
+          >
+            Add role
+          </button>
+        </div>
       </section>
     </div>
   );

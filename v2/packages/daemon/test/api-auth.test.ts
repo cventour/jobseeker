@@ -32,7 +32,9 @@ describe("API auth", () => {
       const body = (await ok.json()) as { brief: { needsYou: unknown[] } };
       expect(body.brief.needsYou.length).toBe(3);
     } finally {
-      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
       cleanup();
     }
   });
@@ -59,7 +61,9 @@ describe("API auth", () => {
       });
       expect(blocked.status).toBe(403);
     } finally {
-      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
       cleanup();
     }
   });
@@ -87,7 +91,9 @@ describe("API auth", () => {
       const item = (await queued.json()) as { id: string; status: string };
       expect(item.status).toBe("pending");
     } finally {
-      await new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
       cleanup();
     }
   });

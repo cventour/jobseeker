@@ -1,4 +1,9 @@
-import type { ModelProvider, CompletionRequest, CompletionResult, StructuredRequest } from "./types.js";
+import type {
+  ModelProvider,
+  CompletionRequest,
+  CompletionResult,
+  StructuredRequest,
+} from "./types.js";
 import { extractJson } from "./types.js";
 import { postJson } from "./http.js";
 

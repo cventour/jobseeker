@@ -21,6 +21,9 @@ describe("v0.7 importer", () => {
       expect(runtime.store.getRole("prop_nw11")?.company_name).toBe("Northwind Security");
       expect(runtime.store.listApplications().some((row) => row.id === "app_nw01")).toBe(true);
       expect(runtime.store.search("Northwind").length).toBeGreaterThan(0);
+      expect(report.boards).toBeGreaterThan(0);
+      expect(report.watermarks).toBeGreaterThan(0);
+      expect(runtime.store.listApprovals().every((row) => row.status === "pending")).toBe(true);
     } finally {
       cleanup();
     }

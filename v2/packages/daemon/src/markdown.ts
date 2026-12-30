@@ -55,6 +55,8 @@ export function parseMarkdownTable(text: string): Record<string, string>[] {
 export function stringifyMarkdownTable(headers: string[], rows: Record<string, string>[]): string {
   const head = `| ${headers.join(" | ")} |`;
   const sep = `| ${headers.map(() => "---").join(" | ")} |`;
-  const body = rows.map((row) => `| ${headers.map((h) => (row[h] ?? "").replace(/\|/g, "/")).join(" | ")} |`);
+  const body = rows.map(
+    (row) => `| ${headers.map((h) => (row[h] ?? "").replace(/\|/g, "/")).join(" | ")} |`,
+  );
   return `${[head, sep, ...body].join("\n")}\n`;
 }

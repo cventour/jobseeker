@@ -1,4 +1,8 @@
-import { MorningBriefResultSchema, type DataCategory, type MorningBriefResult } from "@jobseeker/core";
+import {
+  MorningBriefResultSchema,
+  type DataCategory,
+  type MorningBriefResult,
+} from "@jobseeker/core";
 import { newId } from "@jobseeker/core";
 import type { JobStore } from "../db/store.js";
 import { nowIso } from "../db/sqlite.js";
@@ -30,17 +34,27 @@ export async function runMorningBrief(
     approvals: store.listApprovals().filter((a) => a.status === "pending"),
   };
 
-  const { provider, model } = await registry.resolve("morningBrief");
-  auditModelCall(store, provider.id, model, CATEGORIES, "morningBrief");
-  const result = await provider.completeStructured({
-    system:
-      "You write a short morning brief for a job seeker. Never send or apply. Return JSON only.",
-    user: JSON.stringify(snapshot),
-    model,
-    dataCategories: CATEGORIES,
-    schema: MorningBriefResultSchema,
-    schemaName: "morningBrief",
-  });
+  let result: MorningBriefResult;
+  let providerId = "unknown";
+  let model = "unknown";
+  try {
+    const resolved = await registry.resolve("morningBrief");
+    providerId = resolved.provider.id;
+    model = resolved.model;
+    auditModelCall(store, providerId, model, CATEGORIES, "morningBrief");
+    result = await resolved.provider.completeStructured({
+      system:
+        "You write a short morning brief for a job seeker. Never send or apply. Return JSON only.",
+      user: JSON.stringify(snapshot),
+      model,
+      dataCategories: CATEGORIES,
+      schema: MorningBriefResultSchema,
+      schemaName: "morningBrief",
+    });
+  } catch (error) {
+    store.updateRun(runId, { finished_at: nowIso(), status: "failed" });
+    throw error;
+  }
 
   const connectors = await Promise.all(defaultConnectors().map((c) => c.status()));
   const receipt = {
@@ -60,7 +74,7 @@ export async function runMorningBrief(
   });
   store.setSetting("lastBrief", JSON.stringify(result));
   audit(store, "run", "Morning brief completed (read-only)", {
-    provider: provider.id,
+    provider: providerId,
     model,
     dataCategories: CATEGORIES,
   });
