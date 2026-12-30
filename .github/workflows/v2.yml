@@ -53,8 +53,8 @@ jobs:
           echo "$listing" | grep -F 'daemon.mjs'
 
   macos:
-    # macos-15 is used because macos-latest jobs were cancelled for hosted-runner capacity.
-    runs-on: macos-15
+    # macos-26 is used because macos-15 was cancelled for hosted-runner capacity on 766993e.
+    runs-on: macos-26
     defaults:
       run:
         working-directory: v2
