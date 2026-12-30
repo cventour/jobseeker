@@ -34,10 +34,14 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
   };
   const load = async () => {
     setData(await api<SettingsPayload>("/v1/settings"));
-    void loadKeys().catch((err: unknown) => {
-      setKeysFailed(true);
-      setKeyError(errorMessage(err, "Couldn't check key"));
-    });
+    // Let the settings form paint before the keychain check. Tauri runs daemon
+    // requests on the UI thread, so starting that check immediately delays first paint.
+    window.setTimeout(() => {
+      void loadKeys().catch((err: unknown) => {
+        setKeysFailed(true);
+        setKeyError(errorMessage(err, "Couldn't check key"));
+      });
+    }, 0);
   };
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));

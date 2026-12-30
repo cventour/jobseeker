@@ -355,13 +355,16 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   }
   if (method === "GET" && url.pathname === "/v1/settings/keys") {
     const providers = ["anthropic", "openai", "openai-compatible", "lmstudio"] as const;
+    const accounts = providers.map((provider) => providerAccount(provider));
+    const present = runtime.secrets.present
+      ? await runtime.secrets.present(accounts)
+      : Object.fromEntries(
+          await Promise.all(
+            accounts.map(async (account) => [account, Boolean(await runtime.secrets.get(account))]),
+          ),
+        );
     const keys = Object.fromEntries(
-      await Promise.all(
-        providers.map(async (provider) => [
-          provider,
-          Boolean(await runtime.secrets.get(providerAccount(provider))),
-        ]),
-      ),
+      providers.map((provider) => [provider, Boolean(present[providerAccount(provider)])]),
     ) as Record<(typeof providers)[number], boolean>;
     return { keysPresent: keys, secretsBackend: runtime.secrets.backend };
   }
