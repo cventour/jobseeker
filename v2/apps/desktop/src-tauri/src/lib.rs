@@ -181,12 +181,30 @@ fn daemon_script(app: &tauri::AppHandle) -> Option<PathBuf> {
     None
 }
 
+fn daemon_child_running(app: &tauri::AppHandle) -> bool {
+    let Some(state) = app.try_state::<DaemonChild>() else {
+        return false;
+    };
+    let mut slot = state.0.lock().unwrap();
+    match slot.as_mut().map(|child| child.try_wait()) {
+        Some(Ok(None)) => true,
+        Some(Ok(Some(_))) => {
+            *slot = None;
+            false
+        }
+        _ => false,
+    }
+}
+
 fn spawn_daemon(app: &tauri::AppHandle) {
     if app
         .try_state::<DaemonStopping>()
         .map(|state| state.0.load(Ordering::SeqCst))
         .unwrap_or(false)
     {
+        return;
+    }
+    if daemon_child_running(app) {
         return;
     }
     if let Ok(token) = read_token() {
@@ -499,6 +517,13 @@ fn connect_daemon(app: &tauri::AppHandle) -> Result<DaemonConnection, String> {
         match read_token() {
             Ok(token) => {
                 if daemon_healthy(&token) {
+                    let marker = home_dir().join("startup-daemon-ms");
+                    if !marker.exists() {
+                        let _ = fs::write(
+                            &marker,
+                            process_started().elapsed().as_millis().to_string(),
+                        );
+                    }
                     return Ok(DaemonConnection {
                         base_url: "http://127.0.0.1:47821".into(),
                         token,
