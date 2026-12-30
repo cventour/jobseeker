@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JobSeeker — local-first job search</title>
+    <meta
+      name="description"
+      content="JobSeeker keeps a local record of a job search, asks before anything is sent, and redacts personal details before a cloud model sees them."
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <strong>JobSeeker</strong>
+      <nav aria-label="Site">
+        <a href="index.html">Home</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="#download">Download</a>
+      </nav>
+    </header>
+    <main id="content">
+      <section class="hero">
+        <h1>A local record of the search, and a stop before anything is sent.</h1>
+        <p class="lede">
+          JobSeeker 2.0 runs on your machine. It reads the channels you connect, keeps one picture
+          of the search, and waits for your approval before an application or a message leaves.
+        </p>
+      </section>
+
+      <section class="grid" aria-label="What stays under your control">
+        <article class="card">
+          <h2>Local first</h2>
+          <p>The daemon, the database, and the Markdown export stay on this computer.</p>
+        </article>
+        <article class="card">
+          <h2>Approval first</h2>
+          <p>Drafts wait in Approvals. JobSeeker does not apply or send on its own.</p>
+        </article>
+        <article class="card">
+          <h2>Redaction before cloud models</h2>
+          <p>
+            If you choose a cloud provider, personal details are redacted first. Local models and
+            local-only mode stay on the machine.
+          </p>
+        </article>
+      </section>
+
+      <section class="card">
+        <h2>What stays here, and what can leave</h2>
+        <svg class="flow" viewBox="0 0 920 280" role="img" aria-labelledby="flow-title flow-desc">
+          <title id="flow-title">JobSeeker data flow</title>
+          <desc id="flow-desc">
+            Local records stay on the machine. Optional cloud model calls receive redacted text.
+            Local models stay on the machine.
+          </desc>
+          <rect x="20" y="40" width="240" height="200" rx="16" fill="#e8f0fe" stroke="#1d4ed8" />
+          <text x="40" y="78" font-size="18" font-family="Segoe UI, sans-serif">
+            On this machine
+          </text>
+          <text x="40" y="112" font-size="14" font-family="Segoe UI, sans-serif">
+            CV, roles, mail,
+          </text>
+          <text x="40" y="134" font-size="14" font-family="Segoe UI, sans-serif">
+            calendar, chat previews
+          </text>
+          <text x="40" y="168" font-size="14" font-family="Segoe UI, sans-serif">
+            Approvals and drafts
+          </text>
+          <text x="40" y="202" font-size="14" font-family="Segoe UI, sans-serif">
+            Markdown export
+          </text>
+
+          <rect x="340" y="40" width="240" height="200" rx="16" fill="#fff4e5" stroke="#b45309" />
+          <text x="360" y="78" font-size="18" font-family="Segoe UI, sans-serif">Redaction</text>
+          <text x="360" y="112" font-size="14" font-family="Segoe UI, sans-serif">
+            Names, emails, phones,
+          </text>
+          <text x="360" y="134" font-size="14" font-family="Segoe UI, sans-serif">
+            and profile links become
+          </text>
+          <text x="360" y="156" font-size="14" font-family="Segoe UI, sans-serif">
+            placeholders first
+          </text>
+          <text x="360" y="202" font-size="14" font-family="Segoe UI, sans-serif">
+            You can review the preview
+          </text>
+
+          <rect x="660" y="40" width="240" height="200" rx="16" fill="#e8f8ee" stroke="#166534" />
+          <text x="680" y="78" font-size="18" font-family="Segoe UI, sans-serif">Model choice</text>
+          <text x="680" y="112" font-size="14" font-family="Segoe UI, sans-serif">
+            Cloud: Anthropic, OpenAI,
+          </text>
+          <text x="680" y="134" font-size="14" font-family="Segoe UI, sans-serif">
+            or a compatible provider
+          </text>
+          <text x="680" y="168" font-size="14" font-family="Segoe UI, sans-serif">
+            Local: Ollama, LM Studio
+          </text>
+          <text x="680" y="202" font-size="14" font-family="Segoe UI, sans-serif">
+            Local-only blocks cloud
+          </text>
+        </svg>
+      </section>
+
+      <section class="shots">
+        <h2>The app</h2>
+        <figure>
+          <img
+            src="img/app-today.png"
+            alt="JobSeeker Today screen showing the morning brief and items that need a decision"
+            width="1280"
+            height="800"
+          />
+          <figcaption>Today, from the running v2 app with sample data.</figcaption>
+        </figure>
+        <figure>
+          <img
+            src="img/app-daily-run.png"
+            alt="JobSeeker Daily run screen listing sync, sweep, LinkedIn messages, WhatsApp, fit, brief, and drafts"
+            width="1280"
+            height="800"
+          />
+          <figcaption>Daily run. Nothing is sent or submitted.</figcaption>
+        </figure>
+        <figure>
+          <img
+            src="img/app-connectors.png"
+            alt="JobSeeker Settings Connectors screen for Gmail, Calendar, LinkedIn messages, and WhatsApp"
+            width="1280"
+            height="800"
+          />
+          <figcaption>Connectors. Chat checks stay read-only and never send.</figcaption>
+        </figure>
+      </section>
+
+      <section class="card" id="download">
+        <h2>Download</h2>
+        <p>Installers are not published yet.</p>
+        <div class="download">
+          <p class="placeholder"><strong>macOS</strong><br />Coming soon</p>
+          <p class="placeholder"><strong>Windows</strong><br />Coming soon</p>
+        </div>
+        <p>
+          Build from source in the
+          <a href="https://github.com/cventour/jobseeker">JobSeeker repository</a>, in the
+          <code>v2</code> folder.
+        </p>
+      </section>
+    </main>
+    <footer>
+      <p>JobSeeker is open source. This preview is not the live site.</p>
+    </footer>
+  </body>
+</html>

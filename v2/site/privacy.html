@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy — JobSeeker</title>
+    <meta
+      name="description"
+      content="What JobSeeker 2.0 reads, what stays on the machine, and when redacted text can go to a model provider."
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header>
+      <strong>JobSeeker</strong>
+      <nav aria-label="Site">
+        <a href="index.html">Home</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="index.html#download">Download</a>
+      </nav>
+    </header>
+    <main id="content">
+      <section class="hero">
+        <h1>What JobSeeker reads, and what can leave the machine.</h1>
+        <p class="lede">
+          JobSeeker 2.0 is local-first. Chat checks stay on the inbox or chat list. Cloud model
+          calls, Google connectors, and job-board sweeps can leave the machine.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>What it reads</h2>
+        <ul>
+          <li>Gmail and Google Calendar, with read-only access, after you connect them.</li>
+          <li>Job boards and careers pages you add, through a dedicated browser profile.</li>
+          <li>
+            LinkedIn message previews from the inbox list. It does not reply, connect, or send. It
+            stays on the list so it can avoid opening a thread and marking it read.
+          </li>
+          <li>
+            WhatsApp, only if you turn the digest on and confirm the chats on the consent screen. It
+            can read those chats from WhatsApp Web or from an export file. It never sends. Threads
+            that do not match a person stay on this machine until you attach them.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>What stays on the machine</h2>
+        <p>
+          The local daemon stores the search in SQLite and writes a Markdown export. API keys go to
+          the operating system keychain. There is no JobSeeker account and no analytics on this
+          site.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>When text can leave</h2>
+        <ul>
+          <li>
+            If you choose a cloud provider, JobSeeker sends the task text to that provider:
+            Anthropic, OpenAI, or an OpenAI-compatible endpoint you configure.
+          </li>
+          <li>
+            Redaction is on by default. Names, emails, phone numbers, and similar details are
+            replaced with placeholders before that call. You can review the preview.
+          </li>
+          <li>
+            Local-only mode refuses cloud providers. Ollama and LM Studio stay on the machine or
+            your local network.
+          </li>
+          <li>
+            Connecting Gmail or Calendar talks to Google. Job-board sweeps talk to those sites.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>What it will not do on its own</h2>
+        <p>
+          It does not apply to a job or send a message without your approval. A scheduled run can
+          queue drafts. It does not submit them.
+        </p>
+      </section>
+    </main>
+    <footer>
+      <p>This privacy page describes JobSeeker 2.0. This preview is not the live site.</p>
+    </footer>
+  </body>
+</html>
