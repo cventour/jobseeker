@@ -9,6 +9,7 @@
       content="JobSeeker keeps a local record of a job search, asks before anything is sent, and redacts personal details before a cloud model sees them."
     />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="styles.css" as="style" />
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -42,8 +43,9 @@
         <article class="card">
           <h2>Redaction before cloud models</h2>
           <p>
-            If you choose a cloud provider, personal details are redacted first. Local models and
-            local-only mode stay on the machine.
+            If you choose a cloud provider, personal details are redacted by default. You can turn
+            redaction off per provider, with confirmation. Local model calls go only to the endpoint
+            you configure, which can be this machine or your local network.
           </p>
         </article>
       </section>
@@ -53,8 +55,9 @@
         <svg class="flow" viewBox="0 0 920 280" role="img" aria-labelledby="flow-title flow-desc">
           <title id="flow-title">JobSeeker data flow</title>
           <desc id="flow-desc">
-            Local records stay on the machine. Optional cloud model calls receive redacted text.
-            Local models stay on the machine.
+            Local records stay on the machine. Cloud model calls are redacted by default; you can
+            turn redaction off per provider, with confirmation. Local model calls go only to the
+            endpoint you configure.
           </desc>
           <rect x="20" y="40" width="240" height="200" rx="16" fill="#e8f0fe" stroke="#1d4ed8" />
           <text x="40" y="78" font-size="18" font-family="Segoe UI, sans-serif">
@@ -82,10 +85,13 @@
             and profile links become
           </text>
           <text x="360" y="156" font-size="14" font-family="Segoe UI, sans-serif">
-            placeholders first
+            placeholders by default
           </text>
-          <text x="360" y="202" font-size="14" font-family="Segoe UI, sans-serif">
-            You can review the preview
+          <text x="360" y="188" font-size="14" font-family="Segoe UI, sans-serif">
+            You can turn redaction off
+          </text>
+          <text x="360" y="210" font-size="14" font-family="Segoe UI, sans-serif">
+            per provider, with confirmation
           </text>
 
           <rect x="660" y="40" width="240" height="200" rx="16" fill="#e8f8ee" stroke="#166534" />
@@ -97,9 +103,12 @@
             or a compatible provider
           </text>
           <text x="680" y="168" font-size="14" font-family="Segoe UI, sans-serif">
-            Local: Ollama, LM Studio
+            Local: the endpoint you set,
           </text>
-          <text x="680" y="202" font-size="14" font-family="Segoe UI, sans-serif">
+          <text x="680" y="190" font-size="14" font-family="Segoe UI, sans-serif">
+            on this machine or your LAN
+          </text>
+          <text x="680" y="214" font-size="14" font-family="Segoe UI, sans-serif">
             Local-only blocks cloud
           </text>
         </svg>
@@ -113,6 +122,7 @@
             alt="JobSeeker Today screen showing the morning brief and items that need a decision"
             width="1280"
             height="800"
+            decoding="async"
           />
           <figcaption>Today, from the running v2 app with sample data.</figcaption>
         </figure>
@@ -122,6 +132,8 @@
             alt="JobSeeker Daily run screen listing sync, sweep, LinkedIn messages, WhatsApp, fit, brief, and drafts"
             width="1280"
             height="800"
+            loading="lazy"
+            decoding="async"
           />
           <figcaption>Daily run. Nothing is sent or submitted.</figcaption>
         </figure>
@@ -131,6 +143,8 @@
             alt="JobSeeker Settings Connectors screen for Gmail, Calendar, LinkedIn messages, and WhatsApp"
             width="1280"
             height="800"
+            loading="lazy"
+            decoding="async"
           />
           <figcaption>Connectors. Chat checks stay read-only and never send.</figcaption>
         </figure>
