@@ -7,3 +7,8 @@ commands.allow = ["daemon_connection"]
 identifier = "allow-daemon-request"
 description = "Call the local daemon API from the desktop shell."
 commands.allow = ["daemon_request"]
+
+[[permission]]
+identifier = "allow-mark-ready"
+description = "Record that the desktop UI reached its first interactive screen."
+commands.allow = ["mark_ready"]

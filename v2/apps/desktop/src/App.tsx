@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { api, establishDevSession, resolveConnection } from "./lib/api";
 import { prefetchSettings } from "./lib/settings-cache";
+import { RedactionHost } from "./components/RedactionModal";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TodayPage } from "./pages/TodayPage";
 
@@ -38,7 +39,7 @@ const NAV: { id: Route; label: string }[] = [
   { id: "pipeline", label: "Pipeline" },
   { id: "approvals", label: "Approvals" },
   { id: "people", label: "People" },
-  { id: "cvs", label: "CVs" },
+  { id: "cvs", label: "CV library" },
   { id: "run", label: "Daily run" },
   { id: "privacy", label: "Privacy" },
   { id: "settings", label: "Settings" },
@@ -57,32 +58,52 @@ export function App() {
   const [needsToken, setNeedsToken] = useState(false);
   const [tokenInput, setTokenInput] = useState("");
 
-  const boot = async () => {
+  const boot = async (): Promise<boolean> => {
     try {
       const conn = await resolveConnection();
       if (!conn.token && !("__TAURI_INTERNALS__" in window)) {
         setNeedsToken(true);
-        return;
+        return true;
       }
       if (conn.token && !("__TAURI_INTERNALS__" in window)) {
         await establishDevSession(conn.token);
       }
       const status = await api<{ empty: boolean; onboardingComplete: boolean }>("/v1/status");
       const today = await api<{ profile: { display_name: string | null } }>("/v1/today");
-      await prefetchSettings().catch(() => undefined);
+      void prefetchSettings().catch(() => undefined);
       setEmpty(status.empty);
       setOnboarding(!status.onboardingComplete);
       setName(today.profile.display_name || "");
       setNeedsToken(false);
       setReady(true);
       setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not reach the local daemon");
+      return true;
+    } catch {
+      return false;
     }
   };
 
   useEffect(() => {
-    void boot();
+    let cancelled = false;
+    const start = async () => {
+      for (let attempt = 0; attempt < 30 && !cancelled; attempt += 1) {
+        const ok = await boot();
+        if (cancelled) return;
+        if (ok) {
+          if ("__TAURI_INTERNALS__" in window) {
+            const { invoke } = await import("@tauri-apps/api/core");
+            await invoke("mark_ready").catch(() => undefined);
+          }
+          return;
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 100));
+      }
+      if (!cancelled) setError("Could not reach the local daemon");
+    };
+    void start();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const initials = useMemo(
@@ -106,48 +127,51 @@ export function App() {
   };
 
   return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div className="brand">
-          <img src="/icon.svg" alt="" width={36} height={36} />
-          <div>
-            <strong>JobSeeker</strong>
-            <span>2.0 · Local</span>
+    <div className={onboarding ? "shell onboarding" : "shell"}>
+      {onboarding ? null : (
+        <aside className="sidebar">
+          <div className="brand">
+            <img src="/icon.svg" alt="" width={36} height={36} />
+            <div>
+              <strong>JobSeeker</strong>
+              <span>2.0 · Local</span>
+            </div>
           </div>
-        </div>
-        <nav>
-          {NAV.map((item) => (
+          <nav>
+            {NAV.map((item) => (
+              <button
+                key={item.id}
+                className={route === item.id ? "nav active" : "nav"}
+                onClick={() => {
+                  setNotice(null);
+                  setRoute(item.id);
+                }}
+              >
+                <NavIcon name={item.id} />
+                {item.label}
+              </button>
+            ))}
+          </nav>
+          <div className="sidebar-foot">
+            <p className="stored">Stored on this device</p>
+            <p className="muted">Local data + Markdown export</p>
             <button
-              key={item.id}
-              className={route === item.id ? "nav active" : "nav"}
-              onClick={() => {
-                setNotice(null);
-                setRoute(item.id);
-              }}
+              className={route === "settings" ? "profile active" : "profile"}
+              onClick={() => setRoute("settings")}
             >
-              <NavIcon name={item.id} />
-              {item.label}
+              <span className="avatar">{initials}</span>
+              <span>
+                <strong>{name || (empty ? "No profile yet" : "Your profile")}</strong>
+                <em>
+                  {name ? "Local profile" : empty ? "Import or load sample data" : "Name not set"}
+                </em>
+              </span>
             </button>
-          ))}
-        </nav>
-        <div className="sidebar-foot">
-          <p className="stored">Stored on this device</p>
-          <p className="muted">Local data + Markdown export</p>
-          <button
-            className={route === "settings" ? "profile active" : "profile"}
-            onClick={() => setRoute("settings")}
-          >
-            <span className="avatar">{initials}</span>
-            <span>
-              <strong>{name || (empty ? "No profile yet" : "Your profile")}</strong>
-              <em>
-                {name ? "Local profile" : empty ? "Import or load sample data" : "Name not set"}
-              </em>
-            </span>
-          </button>
-        </div>
-      </aside>
+          </div>
+        </aside>
+      )}
       <main className="main">
+        <RedactionHost />
         {needsToken ? (
           <form
             className="card stack"
@@ -174,11 +198,9 @@ export function App() {
         ) : null}
         {error ? <div className="banner error">{error}</div> : null}
         {notice ? <div className="banner">{notice}</div> : null}
-        {!ready && !error && !needsToken ? (
-          <p className="muted pad">Loading local memory…</p>
-        ) : null}
+        {!ready && !error && !needsToken ? <p className="muted pad">Starting…</p> : null}
         <Suspense fallback={<p className="muted pad">Loading…</p>}>
-          {ready && onboarding && route !== "settings" ? (
+          {ready && onboarding ? (
             <OnboardingPage
               onDone={async () => {
                 await boot();
@@ -202,16 +224,16 @@ export function App() {
               onNotice={setNotice}
             />
           ) : null}
-          {ready && route === "pipeline" ? <PipelinePage /> : null}
+          {ready && !onboarding && route === "pipeline" ? <PipelinePage /> : null}
           {ready && !onboarding && route === "approvals" ? (
             <ApprovalsPage selectedId={approvalId} onSelect={setApprovalId} />
           ) : null}
-          {ready && route === "people" ? <PeoplePage /> : null}
-          {ready && route === "cvs" ? <CvLibraryPage /> : null}
-          {ready && route === "run" ? <DailyRunPage /> : null}
-          {ready && route === "privacy" ? <PrivacyPage /> : null}
+          {ready && !onboarding && route === "people" ? <PeoplePage /> : null}
+          {ready && !onboarding && route === "cvs" ? <CvLibraryPage /> : null}
+          {ready && !onboarding && route === "run" ? <DailyRunPage /> : null}
+          {ready && !onboarding && route === "privacy" ? <PrivacyPage /> : null}
         </Suspense>
-        {ready ? (
+        {ready && !onboarding ? (
           <div hidden={route !== "settings"}>
             <SettingsPage
               active={route === "settings"}

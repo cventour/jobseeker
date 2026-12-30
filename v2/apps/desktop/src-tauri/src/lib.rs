@@ -8,6 +8,8 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::OnceLock;
+use std::time::Instant;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{LogicalPosition, LogicalSize, Manager, RunEvent, WindowEvent};
 
@@ -252,7 +254,6 @@ fn spawn_daemon(app: &tauri::AppHandle) {
         if let Some(state) = app.try_state::<DaemonChild>() {
             *state.0.lock().unwrap() = Some(child);
         }
-        std::thread::sleep(Duration::from_millis(800));
     }
 }
 
@@ -469,7 +470,7 @@ async fn daemon_request(
     body: Option<String>,
 ) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = daemon_connection(app)?;
+        let conn = connect_daemon(&app)?;
         if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE") {
             return Err("Unsupported method".into());
         }
@@ -492,10 +493,9 @@ async fn daemon_request(
     .map_err(|err| format!("daemon request failed: {err}"))?
 }
 
-#[tauri::command]
-fn daemon_connection(app: tauri::AppHandle) -> Result<DaemonConnection, String> {
-    spawn_daemon(&app);
-    for _ in 0..10 {
+fn connect_daemon(app: &tauri::AppHandle) -> Result<DaemonConnection, String> {
+    spawn_daemon(app);
+    for _ in 0..40 {
         match read_token() {
             Ok(token) => {
                 if daemon_healthy(&token) {
@@ -507,13 +507,33 @@ fn daemon_connection(app: tauri::AppHandle) -> Result<DaemonConnection, String> 
             }
             Err(err) => eprintln!("daemon token: {err}"),
         }
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(Duration::from_millis(50));
     }
     Err("Local daemon is not reachable on 127.0.0.1:47821".into())
 }
 
+#[tauri::command]
+async fn daemon_connection(app: tauri::AppHandle) -> Result<DaemonConnection, String> {
+    tauri::async_runtime::spawn_blocking(move || connect_daemon(&app))
+        .await
+        .map_err(|err| format!("daemon connection failed: {err}"))?
+}
+
+fn process_started() -> Instant {
+    static START: OnceLock<Instant> = OnceLock::new();
+    *START.get_or_init(Instant::now)
+}
+
+#[tauri::command]
+fn mark_ready() -> Result<(), String> {
+    let path = home_dir().join("startup-ready");
+    fs::write(&path, process_started().elapsed().as_millis().to_string())
+        .map_err(|err| err.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let _ = process_started();
     tauri::Builder::default()
         .manage(DaemonChild(Mutex::new(None)))
         .manage(DaemonStopping(AtomicBool::new(false)))
@@ -524,6 +544,7 @@ pub fn run() {
             fit_window_to_work_area(app.handle());
             spawn_daemon(app.handle());
             watch_daemon(app.handle().clone());
+            let _ = fs::remove_file(home_dir().join("startup-ready"));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -546,7 +567,11 @@ pub fn run() {
                 stop_daemon(window.app_handle());
             }
         })
-        .invoke_handler(tauri::generate_handler![daemon_connection, daemon_request])
+        .invoke_handler(tauri::generate_handler![
+            daemon_connection,
+            daemon_request,
+            mark_ready
+        ])
         .build(tauri::generate_context!())
         .expect("error while building JobSeeker")
         .run(|app, event| {

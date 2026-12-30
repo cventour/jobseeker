@@ -150,6 +150,27 @@ export function redactPersonalDetails(text: string, names: string[] = []): Redac
   return { text: next, map, nonce };
 }
 
+export function humanizePlaceholders(text: string, map: Record<string, string>): string {
+  let next = text;
+  const tokens = Object.keys(map).sort((a, b) => b.length - a.length);
+  for (const token of tokens) {
+    const match = /^\[\[JS_[0-9a-f]+_([A-Z]+)_(\d+)\]\]$/.exec(token);
+    const label = match ? `[${match[1]} ${match[2]}]` : "[REDACTED]";
+    next = next.split(token).join(label);
+  }
+  return next;
+}
+
+export function placeholderCounts(map: Record<string, string>): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const token of Object.keys(map)) {
+    const match = /^\[\[JS_[0-9a-f]+_([A-Z]+)_(\d+)\]\]$/.exec(token);
+    const kind = match?.[1] ?? "OTHER";
+    counts[kind] = (counts[kind] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export function restorePersonalDetails(text: string, map: Record<string, string>): string {
   const tokens = Object.keys(map).sort((a, b) => b.length - a.length);
   let next = text;

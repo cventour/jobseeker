@@ -68,8 +68,16 @@ export function TodayPage({
   const [data, setData] = useState<TodayData | null>(null);
   const [busy, setBusy] = useState(false);
   const [snoozeDate, setSnoozeDate] = useState("");
+  const [channels, setChannels] = useState<
+    Array<{ id: string; label: string; connected: boolean }>
+  >([]);
 
-  const load = async () => setData(await api<TodayData>("/v1/today"));
+  const load = async () => {
+    setData(await api<TodayData>("/v1/today"));
+    const connectors =
+      await api<Array<{ id: string; label: string; connected: boolean }>>("/v1/connectors");
+    setChannels(connectors.filter((item) => item.id === "gmail" || item.id === "calendar"));
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -97,7 +105,7 @@ export function TodayPage({
   const runNow = async () => {
     setBusy(true);
     try {
-      await ensureRedactionAck();
+      await ensureRedactionAck({ task: "morningBrief" });
       await api("/v1/run", { method: "POST" });
       await load();
     } finally {
@@ -156,9 +164,11 @@ export function TodayPage({
           <h2>Daily run</h2>
           <ul>
             {data.dailyRun.steps.map((step) => (
-              <li key={step.id}>
-                {step.id}: {step.status} ({step.durationMs} ms)
-                {step.error ? ` — ${step.error}` : ""}
+              <li key={step.id} className="run-step">
+                <div>
+                  {step.id}: {step.status} ({step.durationMs} ms)
+                  {step.error ? ` — ${step.error}` : ""}
+                </div>
                 {step.status === "failed" ? (
                   <button
                     className="btn ghost"
@@ -180,11 +190,19 @@ export function TodayPage({
       ) : null}
 
       <div className="channel-bar">
-        {["Gmail", "Calendar", "WhatsApp", "LinkedIn"].map((label) => (
-          <span key={label} className="channel">
-            <i /> {label}
-          </span>
-        ))}
+        {[
+          { id: "gmail", label: "Gmail" },
+          { id: "calendar", label: "Calendar" },
+          { id: "whatsapp", label: "WhatsApp" },
+          { id: "linkedin", label: "LinkedIn" },
+        ].map((item) => {
+          const connected = channels.find((channel) => channel.id === item.id)?.connected === true;
+          return (
+            <span key={item.id} className={connected ? "channel" : "channel off"}>
+              <i /> {item.label}
+            </span>
+          );
+        })}
         <span className="muted run-time">
           {finished ? `Last run completed at ${finished}` : "No run completed yet"}
         </span>

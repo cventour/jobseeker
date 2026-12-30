@@ -3,7 +3,7 @@ import type { AppSettings } from "../settings.js";
 import { knownNames, redactPersonalDetails, restoreValue, type RedactionResult } from "./redact.js";
 
 export const REDACTION_NOTICE =
-  "Redaction cannot guarantee removing every identifying detail. Data stays on this device except calls to the AI provider you choose, and those are redacted.";
+  "Redaction cannot guarantee removing every identifying detail. Data stays on this device except calls to the AI provider you choose, which are redacted unless you turn redaction off for that provider.";
 
 export function isCloudProvider(settings: AppSettings, provider: ProviderId): boolean {
   if (provider === "ollama" || provider === "lmstudio" || provider === "mock") return false;
@@ -18,8 +18,22 @@ export function redactionEnabled(settings: AppSettings, provider: ProviderId): b
   return settings.providerRedaction[provider] !== false;
 }
 
+const onceAllowed = new Set<string>();
+
+export function allowRedactionOnce(provider: ProviderId): void {
+  onceAllowed.add(provider);
+}
+
+export function consumeRedactionOnce(provider: ProviderId): void {
+  onceAllowed.delete(provider);
+}
+
 export function needsRedactionPreview(settings: AppSettings, provider: ProviderId): boolean {
-  return redactionEnabled(settings, provider) && !settings.redactionAck[provider];
+  return (
+    redactionEnabled(settings, provider) &&
+    !settings.redactionAck[provider] &&
+    !onceAllowed.has(provider)
+  );
 }
 
 export function cloudProvidersInUse(settings: AppSettings): ProviderId[] {

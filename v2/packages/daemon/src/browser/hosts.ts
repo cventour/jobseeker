@@ -48,6 +48,24 @@ export function registrableDomain(hostname: string): string {
   return lastTwo;
 }
 
+export function assertPublicHttpsUrl(raw: string): URL {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("Sweep targets must be full https URLs");
+  }
+  const host = url.hostname.toLowerCase();
+  if (url.protocol !== "https:") throw new Error("Sweep targets must use https");
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".localhost")) {
+    throw new Error(`Refusing local host ${host}`);
+  }
+  if (net.isIP(host) && isBlockedAddress(host)) {
+    throw new Error(`Refusing private host ${host}`);
+  }
+  return url;
+}
+
 export async function assertSweepUrl(
   raw: string,
   sourceUrl: string,

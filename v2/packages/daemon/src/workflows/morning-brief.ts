@@ -12,6 +12,7 @@ import type { AppSettings } from "../settings.js";
 import { defaultConnectors } from "../connectors/types.js";
 import {
   namesFromStore,
+  consumeRedactionOnce,
   needsRedactionPreview,
   redactForProvider,
   restoreForProvider,
@@ -57,6 +58,7 @@ export async function runMorningBrief(
     if (needsRedactionPreview(settingsNow, resolved.provider.id)) {
       throw conflict("Review the redaction preview before the first cloud call for this provider");
     }
+    consumeRedactionOnce(resolved.provider.id);
     const redacted = redactForProvider(
       settingsNow,
       resolved.provider.id,

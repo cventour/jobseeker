@@ -3,6 +3,7 @@ import type { JobStore } from "../db/store.js";
 import { auditModelCall } from "../audit/log.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import {
+  consumeRedactionOnce,
   namesFromStore,
   needsRedactionPreview,
   redactForProvider,
@@ -27,6 +28,7 @@ export async function reviewCvFit(
   if (needsRedactionPreview(settings, provider.id)) {
     throw conflict("Review the redaction preview before the first cloud call for this provider");
   }
+  consumeRedactionOnce(provider.id);
   const cv = chooseCv(store, role);
   const raw = [
     `Role: ${role.title} at ${role.company_name}`,

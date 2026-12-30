@@ -31,7 +31,7 @@ import { isCalendarDate, tomorrowYmd, zonedYmd } from "../dates.js";
 import { acknowledgeRedaction, applySettingsPatch, loadSettings } from "../settings.js";
 import { GOOGLE_CLIENT_SECRET_ACCOUNT } from "../connectors/connect.js";
 import { reviewCvFit } from "../workflows/cv-fit.js";
-import { retryDailyStep, runDaily } from "../workflows/daily-run.js";
+import { continueDailyRun, retryDailyStep, runDaily } from "../workflows/daily-run.js";
 import { startDailySchedule } from "../workflows/schedule.js";
 import {
   beginGoogleConnect,
@@ -41,13 +41,14 @@ import {
 import { defaultConnectors } from "../connectors/types.js";
 import {
   REDACTION_NOTICE,
+  allowRedactionOnce,
   cloudProvidersInUse,
-  namesFromStore,
-  needsRedactionPreview,
-  redactForProvider,
 } from "../providers/cloud-redact.js";
+import { buildRedactionPreview } from "../providers/preview.js";
+import { assertPublicHttpsUrl } from "../browser/hosts.js";
+import { inspectV07 } from "../import/inspect.js";
 import { roleView, todayView } from "../views.js";
-import { mergeContacts, peopleView, undoMerge } from "../people.js";
+import { mergeContacts, mergeSuggestions, openMerges, peopleView, undoMerge } from "../people.js";
 import type { Runtime } from "../runtime.js";
 import { writePrivateFile } from "../paths.js";
 
@@ -232,14 +233,40 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   if (method === "GET" && url.pathname === "/v1/health") return { ok: true, edition: "community" };
   if (method === "GET" && url.pathname === "/v1/browser") {
     const { systemBrowser } = await import("../browser/sweep.js");
-    return systemBrowser();
+    const lastSweep = store.getSetting("lastSweep");
+    return {
+      ...systemBrowser(),
+      profilePath: runtime.paths.browserProfileDir,
+      lastSweep: lastSweep ? JSON.parse(lastSweep) : null,
+      boards: [
+        {
+          id: "linkedin",
+          label: "LinkedIn",
+          signedIn: null,
+          detail: "Sign-in is checked when a sweep opens the profile.",
+        },
+        {
+          id: "careers",
+          label: "Careers pages",
+          signedIn: null,
+          detail: "Careers pages use the same profile.",
+        },
+      ],
+    };
+  }
+  if (method === "POST" && url.pathname === "/v1/browser/open") {
+    const { openSignInProfile } = await import("../browser/profile-session.js");
+    return openSignInProfile(runtime.paths.browserProfileDir);
   }
   if (method === "GET" && url.pathname === "/v1/status") {
     return {
       ok: true,
       counts: store.counts(),
       empty: storeIsEmpty(store),
-      onboardingComplete: loadSettings(store).onboardingComplete || !storeIsEmpty(store),
+      onboardingComplete:
+        process.env.JOBSEEKER_MEASURE_STARTUP === "1" ||
+        loadSettings(store).onboardingComplete ||
+        !storeIsEmpty(store),
       home: runtime.paths.home,
       secretsBackend: runtime.secrets.backend,
     };
@@ -357,7 +384,13 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     return store.upsertTask({ ...task, status: "open", snoozed_until: null });
   }
   if (method === "GET" && url.pathname === "/v1/pipeline") return store.listApplications();
-  if (method === "GET" && url.pathname === "/v1/people") return peopleView(store);
+  if (method === "GET" && url.pathname === "/v1/people") {
+    return {
+      people: peopleView(store),
+      suggestions: mergeSuggestions(store),
+      merges: openMerges(store),
+    };
+  }
   if (method === "POST" && url.pathname === "/v1/people/merge") {
     const body = (await readBody(req)) as { leftId?: unknown; rightId?: unknown };
     if (typeof body.leftId !== "string" || typeof body.rightId !== "string") {
@@ -377,9 +410,26 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       throw badRequest(error instanceof Error ? error.message : "Could not undo the merge");
     }
   }
-  if (method === "GET" && url.pathname === "/v1/cvs") return store.listCvVariants();
+  if (method === "GET" && url.pathname === "/v1/cvs") {
+    return {
+      variants: store.listCvVariants(),
+      defaults: loadSettings(store).cvDefaults,
+      reviews: store
+        .listRoles()
+        .filter((role) => role.cv_reason)
+        .slice(0, 10)
+        .map((role) => ({
+          roleId: role.id,
+          title: role.title,
+          company: role.company_name,
+          cvId: role.cv_id,
+          reason: role.cv_reason,
+        })),
+    };
+  }
   if (method === "POST" && url.pathname === "/v1/cvs") {
     const body = (await readBody(req)) as {
+      id?: unknown;
       name?: unknown;
       text?: unknown;
       roleType?: unknown;
@@ -389,6 +439,7 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       throw badRequest("A CV needs a name and text");
     }
     const saved = store.upsertCvVariant({
+      id: typeof body.id === "string" ? body.id : undefined,
       name: body.name.trim(),
       text: body.text,
       roleType: typeof body.roleType === "string" ? body.roleType : null,
@@ -407,6 +458,9 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     if (!role) throw notFound("Role not found");
     const body = (await readBody(req)) as { cvId?: unknown };
     if (typeof body.cvId !== "string") throw badRequest("Choose a CV");
+    if (!store.listCvVariants().some((variant) => variant.id === body.cvId)) {
+      throw notFound("CV not found");
+    }
     return store.upsertRole({
       ...role,
       cv_id: body.cvId,
@@ -490,24 +544,21 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   }
   if (method === "GET" && url.pathname === "/v1/redaction/preview") {
     const settings = loadSettings(store);
-    const sample = [
-      store.getProfile().display_name ?? "",
-      store.getProfile().cv_text ?? "",
-      ...store.listContacts().map((contact) => `${contact.name ?? ""} ${contact.email ?? ""}`),
-    ].join("\n");
-    const providers = cloudProvidersInUse(settings).map((provider) => {
-      const redacted = redactForProvider(
+    const provider = url.searchParams.get("provider");
+    const task = url.searchParams.get("task");
+    if (provider === "anthropic" || provider === "openai" || provider === "openai-compatible") {
+      const kind = task === "cvFit" || task === "draft" || task === "morningBrief" ? task : "cvFit";
+      return buildRedactionPreview(
+        store,
         settings,
         provider,
-        sample || "No profile text yet.",
-        namesFromStore(store.getProfile().display_name, store.listContacts()),
+        kind,
+        url.searchParams.get("roleId") ?? undefined,
       );
-      return {
-        provider,
-        required: needsRedactionPreview(settings, provider),
-        preview: redacted.text,
-      };
-    });
+    }
+    const providers = cloudProvidersInUse(settings).map((item) =>
+      buildRedactionPreview(store, settings, item, "morningBrief"),
+    );
     return {
       notice: REDACTION_NOTICE,
       providers,
@@ -515,7 +566,7 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     };
   }
   if (method === "POST" && url.pathname === "/v1/redaction/ack") {
-    const body = (await readBody(req)) as { provider?: unknown };
+    const body = (await readBody(req)) as { provider?: unknown; remember?: unknown };
     if (
       body.provider !== "anthropic" &&
       body.provider !== "openai" &&
@@ -523,7 +574,9 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     ) {
       throw badRequest("Redaction acknowledgement is only for cloud providers");
     }
-    return acknowledgeRedaction(store, body.provider);
+    if (body.remember === true) return acknowledgeRedaction(store, body.provider);
+    allowRedactionOnce(body.provider);
+    return { ok: true, remembered: false };
   }
   if (method === "GET" && url.pathname === "/v1/settings") {
     return {
@@ -549,7 +602,17 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     return { keysPresent: keys, secretsBackend: runtime.secrets.backend };
   }
   if (method === "PUT" && url.pathname === "/v1/settings") {
-    return applySettingsPatch(store, SettingsPatchSchema.parse(await readBody(req)));
+    const patch = SettingsPatchSchema.parse(await readBody(req));
+    if (process.env.JOBSEEKER_V2_TEST_ALLOW_PRIVATE_SWEEP !== "1") {
+      for (const target of [...(patch.careersUrls ?? []), ...(patch.linkedinUrls ?? [])]) {
+        try {
+          assertPublicHttpsUrl(target);
+        } catch (error) {
+          throw badRequest(error instanceof Error ? error.message : "Invalid sweep target");
+        }
+      }
+    }
+    return applySettingsPatch(store, patch);
   }
   if (method === "PUT" && url.pathname === "/v1/settings/keys") {
     const parsed = ProviderKeySchema.parse(await readBody(req));
@@ -561,20 +624,78 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     await runtime.secrets.delete(providerAccount(parsed.provider));
     return { ok: true, provider: parsed.provider };
   }
+  if (method === "GET" && url.pathname === "/v1/settings/google-secret") {
+    return { stored: Boolean(await runtime.secrets.get(GOOGLE_CLIENT_SECRET_ACCOUNT)) };
+  }
   if (method === "PUT" && url.pathname === "/v1/settings/google-secret") {
     const body = (await readBody(req)) as { clientSecret?: unknown };
     if (typeof body.clientSecret !== "string" || !body.clientSecret.trim()) {
       throw badRequest("Google client secret must be a non-empty string");
     }
     await runtime.secrets.set(GOOGLE_CLIENT_SECRET_ACCOUNT, body.clientSecret.trim());
-    return { ok: true };
+    return { ok: true, stored: true };
+  }
+  if (method === "DELETE" && url.pathname === "/v1/settings/google-secret") {
+    await runtime.secrets.delete(GOOGLE_CLIENT_SECRET_ACCOUNT);
+    return { ok: true, stored: false };
+  }
+  if (method === "POST" && url.pathname === "/v1/providers/test") {
+    const body = (await readBody(req)) as { provider?: unknown; baseUrl?: unknown };
+    if (typeof body.provider !== "string") throw badRequest("Choose a provider");
+    const settings = loadSettings(store);
+    const provider = body.provider;
+    const baseUrl =
+      typeof body.baseUrl === "string" && body.baseUrl.trim()
+        ? body.baseUrl.trim()
+        : provider === "ollama"
+          ? settings.providers.ollama.baseUrl
+          : provider === "lmstudio"
+            ? settings.providers.lmstudio.baseUrl
+            : provider === "openai-compatible"
+              ? settings.providers["openai-compatible"].baseUrl
+              : provider === "openai"
+                ? "https://api.openai.com/v1"
+                : "https://api.anthropic.com";
+    if (!baseUrl) throw badRequest("Set an endpoint before testing");
+    const key =
+      provider === "ollama"
+        ? null
+        : await runtime.secrets.get(providerAccount(provider as "openai"));
+    if (provider !== "ollama" && provider !== "lmstudio" && !key) {
+      throw badRequest("Save the API key in the OS keychain before testing");
+    }
+    const headers: Record<string, string> = {};
+    if (key) headers.authorization = `Bearer ${key}`;
+    if (provider === "anthropic" && key) {
+      headers["x-api-key"] = key;
+      headers["anthropic-version"] = "2023-06-01";
+    }
+    const root = baseUrl.replace(/\/$/, "");
+    const modelsUrl = provider === "anthropic" ? `${root}/v1/models` : `${root}/models`;
+    const response = await fetch(modelsUrl, {
+      headers,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw badRequest(`Connection failed (${response.status})`);
+    return { ok: true, provider };
   }
   if (method === "PUT" && url.pathname === "/v1/profile") {
     const parsed = ProfilePatchSchema.parse(await readBody(req));
+    const current = store.getProfile();
+    let criteria: Record<string, unknown> = {};
+    try {
+      criteria = JSON.parse(current.criteria_json || "{}") as Record<string, unknown>;
+    } catch {
+      criteria = {};
+    }
+    if (parsed.title !== undefined) criteria.title = parsed.title;
+    if (parsed.locations !== undefined) criteria.locations = parsed.locations;
+    if (parsed.workMode !== undefined) criteria.workMode = parsed.workMode;
     return store.setProfile({
       display_name: parsed.displayName,
       cv_filename: parsed.cvFilename,
       cv_text: parsed.cvText,
+      criteria_json: JSON.stringify(criteria),
     });
   }
   if (method === "POST" && url.pathname === "/v1/seed") {
@@ -582,6 +703,14 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       throw conflict("Sample data can only be loaded into an empty database");
     seedSample(store);
     return { ok: true, counts: store.counts() };
+  }
+  if (method === "GET" && url.pathname === "/v1/import/v07") {
+    const folder = url.searchParams.get("path") ?? "";
+    const resolved = path.resolve(folder);
+    if (!folder || !fs.existsSync(resolved) || !fs.statSync(resolved).isDirectory()) {
+      throw badRequest("Import path must be an existing directory");
+    }
+    return inspectV07(resolved);
   }
   if (method === "POST" && url.pathname === "/v1/import/v07") {
     const parsed = ImportPathSchema.parse(await readBody(req));
@@ -606,7 +735,35 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   }
   if (method === "GET" && url.pathname === "/v1/run") {
     const raw = store.getSetting("lastDailyRun");
-    return raw ? JSON.parse(raw) : { steps: [], sent: 0, channels: [] };
+    const latestReceipt = store.latestRun()?.receipt_json;
+    const receipt = raw
+      ? JSON.parse(raw)
+      : latestReceipt
+        ? JSON.parse(latestReceipt)
+        : { steps: [], sent: 0, channels: [] };
+    if (!Array.isArray(receipt.steps)) receipt.steps = [];
+    const latest = store.latestRun();
+    return {
+      ...receipt,
+      startedAt: latest?.started_at ?? null,
+      finishedAt: latest?.finished_at ?? null,
+      status: latest?.status ?? "idle",
+      history: store.listRuns(10).map((run) => ({
+        id: run.id,
+        startedAt: run.started_at,
+        finishedAt: run.finished_at,
+        status: run.status,
+      })),
+    };
+  }
+  if (method === "POST" && url.pathname === "/v1/run/continue") {
+    return continueDailyRun({
+      store,
+      secrets: runtime.secrets,
+      gate: runtime.gate,
+      registry,
+      profileDir: runtime.paths.browserProfileDir,
+    });
   }
   if (method === "POST" && url.pathname === "/v1/run") {
     return runDaily({

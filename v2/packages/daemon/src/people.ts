@@ -4,7 +4,15 @@ import type { ContactRow } from "./db/types.js";
 export interface PersonView extends ContactRow {
   lastTouch: string | null;
   nextStep: string | null;
+  sources: string[];
   mergeId: string | null;
+}
+
+export interface MergeSuggestion {
+  leftId: string;
+  rightId: string;
+  email: string;
+  reason: string;
 }
 
 export function peopleView(store: JobStore): PersonView[] {
@@ -21,11 +29,51 @@ export function peopleView(store: JobStore): PersonView[] {
     const next = tasks.find(
       (task) => task.who && contact.name && task.who.toLowerCase() === contact.name.toLowerCase(),
     );
+    const sources = [...new Set(related.map((conversation) => conversation.channel))];
     return {
       ...contact,
       lastTouch,
       nextStep: next?.detail ?? next?.type ?? null,
+      sources: sources.length ? sources : ["recorded"],
       mergeId: null,
+    };
+  });
+}
+
+export function mergeSuggestions(store: JobStore): MergeSuggestion[] {
+  const groups = new Map<string, PersonView[]>();
+  for (const person of peopleView(store)) {
+    const email = person.email?.trim().toLowerCase();
+    if (!email) continue;
+    const group = groups.get(email) ?? [];
+    group.push(person);
+    groups.set(email, group);
+  }
+  const suggestions: MergeSuggestion[] = [];
+  for (const [email, group] of groups) {
+    if (group.length < 2) continue;
+    const [left, ...rest] = group;
+    for (const right of rest) {
+      suggestions.push({
+        leftId: left!.id,
+        rightId: right.id,
+        email,
+        reason: `Both contacts use the same email address, ${email}.`,
+      });
+    }
+  }
+  return suggestions;
+}
+
+export function openMerges(
+  store: JobStore,
+): Array<{ id: string; keptId: string; absorbedName: string | null }> {
+  return store.listOpenMerges().map((merge) => {
+    const absorbed = JSON.parse(merge.absorbed_json) as ContactRow;
+    return {
+      id: merge.id,
+      keptId: merge.kept_id,
+      absorbedName: absorbed.name ?? absorbed.email,
     };
   });
 }

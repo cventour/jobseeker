@@ -7,6 +7,9 @@ export interface SettingsPayload {
     taskModels: Record<string, { provider: string; model: string; tier: string }>;
     providers: Record<string, { enabled: boolean; baseUrl?: string; local?: boolean }>;
     providerRedaction: Record<string, boolean>;
+    googleClientId: string;
+    careersUrls: string[];
+    linkedinUrls: string[];
   };
   secretsBackend: string;
 }

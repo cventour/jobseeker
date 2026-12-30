@@ -11,10 +11,12 @@ import type { ProviderRegistry } from "../providers/registry.js";
 import type { SweepResult } from "../browser/sweep.js";
 import {
   namesFromStore,
+  consumeRedactionOnce,
   needsRedactionPreview,
   redactForProvider,
   restoreForProvider,
 } from "../providers/cloud-redact.js";
+import { HttpError } from "../http-error.js";
 import { loadSettings, type AppSettings } from "../settings.js";
 import { reviewCvFit } from "./cv-fit.js";
 import { runMorningBrief } from "./morning-brief.js";
@@ -24,7 +26,7 @@ export type DailyStepId = (typeof DAILY_STEPS)[number];
 
 export interface DailyStepRecord {
   id: DailyStepId;
-  status: "ok" | "failed" | "skipped";
+  status: "ok" | "failed" | "skipped" | "needs-review";
   result: unknown;
   durationMs: number;
   error: string | null;
@@ -66,6 +68,12 @@ async function timed(id: DailyStepId, work: () => Promise<unknown>): Promise<Dai
     const result = await work();
     return step(id, "ok", result, Date.now() - started, null);
   } catch (error) {
+    if (error instanceof HttpError && error.status === 409) {
+      return step(id, "needs-review", null, Date.now() - started, "Needs your review");
+    }
+    if (error instanceof Error && /redaction preview/i.test(error.message)) {
+      return step(id, "needs-review", null, Date.now() - started, "Needs your review");
+    }
     return step(
       id,
       "failed",
@@ -117,6 +125,7 @@ async function draftApprovals(deps: DailyRunDeps, settings: AppSettings): Promis
   if (needsRedactionPreview(settings, resolved.provider.id)) {
     throw new Error("Review the redaction preview before the first cloud call for this provider");
   }
+  consumeRedactionOnce(resolved.provider.id);
   const existing = new Set(
     deps.store
       .listApprovals()
@@ -183,13 +192,40 @@ export async function runDailyStep(deps: DailyRunDeps, id: DailyStepId): Promise
     );
   }
   if (id === "sweep") {
-    return timed(id, async () =>
-      (deps.sweep ?? (await import("../browser/sweep.js")).sweepBoards)({
+    const started = Date.now();
+    try {
+      const result = await (deps.sweep ?? (await import("../browser/sweep.js")).sweepBoards)({
         store: deps.store,
         settings,
         profileDir: deps.profileDir,
-      }),
-    );
+      });
+      deps.store.setSetting(
+        "lastSweep",
+        JSON.stringify({
+          at: new Date().toISOString(),
+          stored: result.stored,
+          errors: result.errors,
+        }),
+      );
+      if (result.errors.length > 0) {
+        return step(
+          id,
+          "failed",
+          result,
+          Date.now() - started,
+          `${result.errors.length} pages failed`,
+        );
+      }
+      return step(id, "ok", result, Date.now() - started, null);
+    } catch (error) {
+      return step(
+        id,
+        "failed",
+        null,
+        Date.now() - started,
+        error instanceof Error ? error.message : "Sweep failed",
+      );
+    }
   }
   if (id === "fit") return timed(id, () => scoreRoles(deps, settings));
   if (id === "brief") {
@@ -209,7 +245,9 @@ function dailyReceipt(steps: DailyStepRecord[]): DailyRunReceipt {
     channels: ["gmail", "calendar"].map((id) => ({
       id,
       label: id === "gmail" ? "Gmail" : "Calendar",
-      detail: sync?.[id]?.error ?? "Synced",
+      detail:
+        sync?.[id]?.error ??
+        (sync?.[id] && "skipped" in (sync[id] ?? {}) ? "Not set up" : "Synced"),
     })),
   };
 }
@@ -229,13 +267,21 @@ async function runDailyUnlocked(deps: DailyRunDeps): Promise<DailyRunReceipt> {
   });
   const steps: DailyStepRecord[] = [];
   for (const id of DAILY_STEPS) {
-    steps.push(await runDailyStep(deps, id));
+    const next = await runDailyStep(deps, id);
+    steps.push(next);
+    if (next.status === "needs-review") {
+      for (const later of DAILY_STEPS.slice(DAILY_STEPS.indexOf(id) + 1)) {
+        steps.push(step(later, "skipped", null, 0, "Waiting for redaction review"));
+      }
+      break;
+    }
   }
   const receipt = dailyReceipt(steps);
+  const needsReview = steps.some((item) => item.status === "needs-review");
   const failed = steps.some((item) => item.status === "failed");
   deps.store.updateRun(runId, {
     finished_at: nowIso(),
-    status: failed ? "partial" : "ok",
+    status: needsReview ? "needs-review" : failed ? "partial" : "ok",
     receipt_json: JSON.stringify(receipt),
   });
   deps.store.setSetting("lastDailyRun", JSON.stringify(receipt));
@@ -264,4 +310,29 @@ async function retryDailyStepUnlocked(
   const receipt = dailyReceipt(steps);
   deps.store.setSetting("lastDailyRun", JSON.stringify(receipt));
   return receipt;
+}
+
+export async function continueDailyRun(deps: DailyRunDeps): Promise<DailyRunReceipt> {
+  return withRunLock(path.dirname(deps.profileDir), async () => {
+    const raw = deps.store.getSetting("lastDailyRun");
+    const previous = raw
+      ? (JSON.parse(raw) as DailyRunReceipt)
+      : { steps: [], sent: 0, channels: [] };
+    const paused = previous.steps.findIndex((item) => item.status === "needs-review");
+    if (paused < 0) return previous;
+    const steps = previous.steps.slice(0, paused);
+    for (const id of DAILY_STEPS.slice(paused)) {
+      const next = await runDailyStep(deps, id);
+      steps.push(next);
+      if (next.status === "needs-review") {
+        for (const later of DAILY_STEPS.slice(DAILY_STEPS.indexOf(id) + 1)) {
+          steps.push(step(later, "skipped", null, 0, "Waiting for redaction review"));
+        }
+        break;
+      }
+    }
+    const receipt = dailyReceipt(steps);
+    deps.store.setSetting("lastDailyRun", JSON.stringify(receipt));
+    return receipt;
+  });
 }

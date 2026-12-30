@@ -278,8 +278,9 @@ export class JobStore {
     filename: string | null;
     text: string;
     is_fallback: number;
+    updated_at: string;
   }> {
-    return this.sql.all("SELECT * FROM cv_variants ORDER BY name");
+    return this.sql.all("SELECT * FROM cv_variants ORDER BY updated_at DESC");
   }
 
   upsertCvVariant(input: {
@@ -329,6 +330,17 @@ export class JobStore {
 
   markMergeUndone(id: string): void {
     this.sql.run("UPDATE contact_merges SET undone = 1 WHERE id = ?", [id]);
+  }
+
+  listOpenMerges(): Array<{
+    id: string;
+    kept_id: string;
+    absorbed_json: string;
+    created_at: string;
+  }> {
+    return this.sql.all(
+      "SELECT id, kept_id, absorbed_json, created_at FROM contact_merges WHERE undone = 0 ORDER BY created_at DESC",
+    );
   }
 
   upsertConversation(
@@ -687,6 +699,10 @@ export class JobStore {
 
   latestRun(): RunRow | undefined {
     return this.sql.get<RunRow>("SELECT * FROM runs ORDER BY started_at DESC LIMIT 1");
+  }
+
+  listRuns(limit = 10): RunRow[] {
+    return this.sql.all<RunRow>("SELECT * FROM runs ORDER BY started_at DESC LIMIT ?", [limit]);
   }
 
   counts(): Record<string, number> {

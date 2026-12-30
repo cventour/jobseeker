@@ -90,11 +90,12 @@ export async function openBrowserProfile(
 }
 
 export function sweepTargets(settings: AppSettings): string[] {
-  const urls = [...settings.careersUrls];
-  if (settings.jobSearchQuery.trim()) {
+  const urls = [...(settings.linkedinUrls ?? [])];
+  if (urls.length === 0 && settings.jobSearchQuery.trim()) {
     const query = encodeURIComponent(settings.jobSearchQuery.trim());
-    urls.unshift(`https://www.linkedin.com/jobs/search/?keywords=${query}`);
+    urls.push(`https://www.linkedin.com/jobs/search/?keywords=${query}`);
   }
+  urls.push(...settings.careersUrls);
   return urls;
 }
 

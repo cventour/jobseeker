@@ -12,6 +12,7 @@
     "core:window:allow-start-dragging",
     "allow-daemon-connection",
     "allow-daemon-request",
+    "allow-mark-ready",
     "dialog:allow-open"
   ]
 }

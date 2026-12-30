@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
 
 interface Person {
@@ -9,37 +9,38 @@ interface Person {
   email: string | null;
   lastTouch: string | null;
   nextStep: string | null;
+  sources: string[];
+}
+
+interface PeoplePayload {
+  people: Person[];
+  suggestions: Array<{ leftId: string; rightId: string; email: string; reason: string }>;
+  merges: Array<{ id: string; keptId: string; absorbedName: string | null }>;
 }
 
 export function PeoplePage() {
-  const [rows, setRows] = useState<Person[]>([]);
+  const [data, setData] = useState<PeoplePayload | null>(null);
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [lastMerge, setLastMerge] = useState<string | null>(null);
-  const load = async () => setRows(await api<Person[]>("/v1/people"));
+  const load = async () => setData(await api<PeoplePayload>("/v1/people"));
   useEffect(() => {
     void load();
   }, []);
 
-  const mergeExact = async (person: Person) => {
-    const other = rows.find(
-      (row) =>
-        row.id !== person.id &&
-        row.email &&
-        person.email &&
-        row.email.toLowerCase() === person.email.toLowerCase(),
+  const rows = useMemo(() => {
+    const people = data?.people ?? [];
+    const needle = query.trim().toLowerCase();
+    if (!needle) return people;
+    return people.filter((person) =>
+      [person.name, person.email, person.company, person.role]
+        .filter(Boolean)
+        .some((value) => value!.toLowerCase().includes(needle)),
     );
-    if (!other) {
-      setMessage("No other contact has this exact email address.");
-      return;
-    }
-    const result = await api<{ mergeId: string }>("/v1/people/merge", {
-      method: "POST",
-      body: JSON.stringify({ leftId: person.id, rightId: other.id }),
-    });
-    setLastMerge(result.mergeId);
-    setMessage("Merged contacts with the same email. Names were not guessed.");
-    await load();
-  };
+  }, [data, query]);
+  const selected = rows.find((person) => person.id === selectedId) ?? rows[0] ?? null;
+
+  if (!data) return <p className="muted pad">Loading people…</p>;
 
   return (
     <div>
@@ -50,43 +51,97 @@ export function PeoplePage() {
         </div>
       </header>
       {message ? <p className="banner">{message}</p> : null}
-      {lastMerge ? (
-        <button
-          className="btn ghost"
-          onClick={() =>
-            void api(`/v1/people/merge/${lastMerge}/undo`, { method: "POST" }).then(() => {
-              setLastMerge(null);
-              setMessage("Merge undone.");
-              return load();
-            })
-          }
-        >
-          Undo merge
-        </button>
-      ) : null}
-      <div className="stack">
-        {rows.map((row) => (
-          <article key={row.id} className="card">
-            <h3>{row.name ?? row.email ?? "Unnamed contact"}</h3>
-            <p>
-              {row.role} · {row.company}
-            </p>
-            <p className="muted">{row.email ?? "No email recorded"}</p>
-            <p>Last touch: {row.lastTouch ?? "None recorded"}</p>
-            <p>Next step: {row.nextStep ?? "None recorded"}</p>
-            {rows.some(
-              (other) =>
-                other.id !== row.id &&
-                other.email &&
-                row.email &&
-                other.email.toLowerCase() === row.email.toLowerCase(),
-            ) ? (
-              <button className="btn ghost" onClick={() => void mergeExact(row)}>
-                Merge exact email match
+      <label className="field">
+        Search
+        <input value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      {data.suggestions.length ? (
+        <section className="card stack">
+          <h2>Merge suggestions</h2>
+          {data.suggestions.map((suggestion) => (
+            <div key={`${suggestion.leftId}-${suggestion.rightId}`} className="field-row">
+              <p>{suggestion.reason}</p>
+              <button
+                className="btn ghost"
+                onClick={() =>
+                  void api("/v1/people/merge", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      leftId: suggestion.leftId,
+                      rightId: suggestion.rightId,
+                    }),
+                  }).then(() => {
+                    setMessage("Merged contacts with the same email. Names were not guessed.");
+                    return load();
+                  })
+                }
+              >
+                Merge
               </button>
-            ) : null}
-          </article>
-        ))}
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {data.merges.length ? (
+        <section className="card stack">
+          <h2>Recent merges</h2>
+          {data.merges.map((merge) => (
+            <div key={merge.id} className="field-row">
+              <p>Merged {merge.absorbedName ?? "a contact"} into the kept record.</p>
+              <button
+                className="btn ghost"
+                onClick={() =>
+                  void api(`/v1/people/merge/${merge.id}/undo`, { method: "POST" }).then(() => {
+                    setMessage("Merge undone.");
+                    return load();
+                  })
+                }
+              >
+                Undo merge
+              </button>
+            </div>
+          ))}
+        </section>
+      ) : null}
+      <div className="split">
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Sources</th>
+              <th>Last touch</th>
+              <th>Next step</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((person) => (
+              <tr
+                key={person.id}
+                className={selected?.id === person.id ? "active" : ""}
+                onClick={() => setSelectedId(person.id)}
+              >
+                <td>{person.name ?? "Name not recorded"}</td>
+                <td>{person.email ?? "No email recorded"}</td>
+                <td>{person.sources.join(", ")}</td>
+                <td>{person.lastTouch ?? "None recorded"}</td>
+                <td>{person.nextStep ?? "None recorded"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {selected ? (
+          <aside className="card stack">
+            <h2>{selected.name ?? selected.email ?? "Unnamed contact"}</h2>
+            <p>
+              {selected.role ?? "Role not recorded"} · {selected.company ?? "Company not recorded"}
+            </p>
+            <p>{selected.email ?? "No email recorded"}</p>
+            <p>Sources: {selected.sources.join(", ")}</p>
+            <p>Last touch: {selected.lastTouch ?? "None recorded"}</p>
+            <p>Next step: {selected.nextStep ?? "None recorded"}</p>
+          </aside>
+        ) : null}
       </div>
     </div>
   );

@@ -204,7 +204,8 @@ export function ApprovalsPage({
           />
           <p className="muted">
             Cloud redaction is set per provider in Settings. Data stays on this device except calls
-            to the AI provider you choose, and those are redacted.
+            to the AI provider you choose, which are redacted unless you turn redaction off for that
+            provider.
           </p>
           <Toggle
             title="Ignore private conversations"

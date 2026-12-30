@@ -137,6 +137,7 @@ export const SettingsPatchSchema = z.object({
     .optional(),
   jobSearchQuery: z.string().max(200).optional(),
   careersUrls: z.array(z.string().url().max(500)).max(20).optional(),
+  linkedinUrls: z.array(z.string().url().max(500)).max(10).optional(),
   onboardingComplete: z.boolean().optional(),
   targetRoles: z.string().max(400).optional(),
   cvDefaults: z.record(z.string().max(40), z.string().max(80)).optional(),
@@ -202,4 +203,7 @@ export const ProfilePatchSchema = z.object({
   displayName: z.string().min(1).max(80).optional(),
   cvFilename: z.string().min(1).max(200).optional(),
   cvText: z.string().max(100000).optional(),
+  title: z.string().max(120).optional(),
+  locations: z.string().max(200).optional(),
+  workMode: z.enum(["remote", "hybrid", "onsite"]).optional(),
 });

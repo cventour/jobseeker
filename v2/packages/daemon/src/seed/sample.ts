@@ -21,6 +21,15 @@ export function seedSample(store: JobStore): void {
       targetRoles: sampleRoles,
     });
   }
+  if (store.listCvVariants().length === 0) {
+    store.upsertCvVariant({
+      name: "Security Architecture CV",
+      roleType: "architect",
+      filename: "Security Architecture CV.pdf",
+      text: "Alex Carter. 12+ years cybersecurity architecture. Multi-cloud security governance across AWS and Azure. Zero Trust, IAM, threat modeling. Executive stakeholder communication.",
+      fallback: true,
+    });
+  }
   const profile = store.getProfile();
   store.setProfile({
     display_name: profile.display_name?.trim() || sampleName,

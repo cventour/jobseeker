@@ -79,7 +79,8 @@ export function RolesPage({
     const choice = settings.settings.taskModels.cvFit;
     setProviderNote(`${choice.provider} / ${choice.model}`);
     setCvName(settings.profile.cv_filename || "Security Architecture CV");
-    setLibrary(await api<Array<{ id: string; name: string }>>("/v1/cvs"));
+    const libraryPayload = await api<{ variants: Array<{ id: string; name: string }> }>("/v1/cvs");
+    setLibrary(libraryPayload.variants);
   };
 
   const libraryName = (id: string | null) => library.find((cv) => cv.id === id)?.name ?? null;
@@ -180,7 +181,7 @@ export function RolesPage({
               onClick={() => {
                 setReviewing(true);
                 setReviewError(null);
-                void ensureRedactionAck()
+                void ensureRedactionAck({ task: "cvFit", roleId: selected.id })
                   .then(() => api(`/v1/roles/${selected.id}/review`, { method: "POST" }))
                   .then(() => {
                     onNotice(`CV fit review finished using ${providerNote}.`);
@@ -260,22 +261,31 @@ export function RolesPage({
                   </>
                 )}
               </div>
-              <button
-                className="btn ghost"
-                onClick={() => {
-                  const next = window.prompt("CV filename to use for this search", cvName);
-                  if (!next) return;
-                  void api("/v1/profile", {
-                    method: "PUT",
-                    body: JSON.stringify({ cvFilename: next }),
-                  }).then(() => {
-                    setCvName(next);
-                    onNotice(`CV set to ${next}.`);
-                  });
-                }}
-              >
-                Change CV
-              </button>
+              <label className="field">
+                CV filename
+                <span className="field-row">
+                  <input
+                    value={cvName}
+                    onChange={(event) => setCvName(event.target.value)}
+                    aria-label="CV filename"
+                  />
+                  <button
+                    className="btn ghost"
+                    onClick={() => {
+                      const next = cvName.trim();
+                      if (!next) return;
+                      void api("/v1/profile", {
+                        method: "PUT",
+                        body: JSON.stringify({ cvFilename: next }),
+                      }).then(() => {
+                        onNotice(`CV set to ${next}.`);
+                      });
+                    }}
+                  >
+                    Save CV name
+                  </button>
+                </span>
+              </label>
             </section>
 
             <footer className="role-foot">
@@ -328,8 +338,11 @@ function ChangeCv({
   onChanged: () => void;
 }) {
   const [cvs, setCvs] = useState<Array<{ id: string; name: string }>>([]);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    void api<Array<{ id: string; name: string }>>("/v1/cvs").then(setCvs);
+    void api<{ variants: Array<{ id: string; name: string }> }>("/v1/cvs").then((payload) =>
+      setCvs(payload.variants),
+    );
   }, []);
   if (cvs.length === 0) return null;
   return (
@@ -341,7 +354,12 @@ function ChangeCv({
           void api(`/v1/roles/${roleId}/cv`, {
             method: "POST",
             body: JSON.stringify({ cvId: event.target.value }),
-          }).then(onChanged)
+          })
+            .then(() => {
+              setError(null);
+              onChanged();
+            })
+            .catch((err: Error) => setError(err.message))
         }
       >
         <option value="">Choose a CV</option>
@@ -351,6 +369,7 @@ function ChangeCv({
           </option>
         ))}
       </select>
+      {error ? <span className="banner error">{error}</span> : null}
     </label>
   );
 }

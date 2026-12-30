@@ -25,6 +25,7 @@ export interface AppSettings {
   dailyRunAt: string;
   jobSearchQuery: string;
   careersUrls: string[];
+  linkedinUrls: string[];
   onboardingComplete: boolean;
   targetRoles: string;
   cvDefaults: Record<string, string>;
@@ -46,6 +47,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyRunAt: "",
   jobSearchQuery: "",
   careersUrls: [],
+  linkedinUrls: [],
   onboardingComplete: false,
   targetRoles: "",
   cvDefaults: {},

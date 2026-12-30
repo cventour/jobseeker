@@ -239,6 +239,118 @@ a.btn {
   background: #22c55e;
   display: inline-block;
 }
+.channel.off i {
+  background: #94a3b8;
+}
+.shell.onboarding {
+  grid-template-columns: 1fr;
+}
+.steps {
+  display: flex;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.steps li {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: white;
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+.steps li.active {
+  background: var(--blue-soft);
+  border-color: #bfdbfe;
+}
+.choice-grid,
+.compare,
+.split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.choice.active {
+  border-color: var(--blue);
+}
+.chips,
+.subnav,
+.field-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.chip {
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+.req,
+.opt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: white;
+  margin: 12px 0;
+}
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.data-table tr.active {
+  background: var(--blue-soft);
+}
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.35);
+  display: grid;
+  place-items: center;
+  z-index: 20;
+}
+.modal {
+  width: min(960px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+}
+.compare pre,
+.preview {
+  white-space: pre-wrap;
+  background: #f8fafc;
+  padding: 10px;
+  border-radius: 10px;
+  max-height: 240px;
+  overflow: auto;
+}
+.progress {
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--blue);
+}
+.run-steps,
+.run-step {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.run-steps {
+  flex-direction: column;
+  padding-left: 0;
+  list-style: none;
+}
 .run-time {
   margin-left: auto;
 }
@@ -593,6 +705,9 @@ textarea {
 }
 .toggle input:disabled {
   opacity: 0.7;
+}
+[hidden] {
+  display: none !important;
 }
 .stack {
   display: flex;

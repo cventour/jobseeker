@@ -3,27 +3,176 @@ import { api } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { canPickFolder, pickFolder } from "../lib/folder";
 
+const STEPS = ["Profile", "AI provider", "Gmail & Calendar", "Your data"];
+const CLOUD = [
+  { id: "anthropic", label: "Anthropic", provider: "anthropic", baseUrl: "" },
+  { id: "openai", label: "OpenAI", provider: "openai", baseUrl: "" },
+  { id: "xai", label: "xAI", provider: "openai-compatible", baseUrl: "https://api.x.ai/v1" },
+  {
+    id: "google",
+    label: "Google",
+    provider: "openai-compatible",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    provider: "openai-compatible",
+    baseUrl: "https://openrouter.ai/api/v1",
+  },
+] as const;
+
 export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
   const [step, setStep] = useState(1);
   const [displayName, setDisplayName] = useState("");
-  const [targetRoles, setTargetRoles] = useState("");
+  const [title, setTitle] = useState("");
+  const [roleDraft, setRoleDraft] = useState("");
+  const [roles, setRoles] = useState<string[]>([]);
+  const [locations, setLocations] = useState("");
+  const [workMode, setWorkMode] = useState("hybrid");
+  const [cvName, setCvName] = useState("");
+  const [cvText, setCvText] = useState("");
   const [localOnly, setLocalOnly] = useState(true);
+  const [runtime, setRuntime] = useState<"ollama" | "lmstudio" | "openai-compatible">("ollama");
+  const [endpoint, setEndpoint] = useState("http://127.0.0.1:11434/v1");
+  const [model, setModel] = useState("llama3.1");
+  const [cloudId, setCloudId] = useState<(typeof CLOUD)[number]["id"]>("anthropic");
+  const [apiKey, setApiKey] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [dataMode, setDataMode] = useState<"empty" | "sample" | "import">("empty");
   const [importPath, setImportPath] = useState("");
+  const [found, setFound] = useState<string[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<string | null>(null);
 
-  const finish = async (mode: "empty" | "sample" | "import") => {
+  const cloud = CLOUD.find((item) => item.id === cloudId) ?? CLOUD[0];
+
+  const addRole = () => {
+    const next = roleDraft.trim();
+    if (!next || roles.includes(next)) return;
+    setRoles([...roles, next]);
+    setRoleDraft("");
+  };
+
+  const saveProfile = async () => {
+    await api("/v1/settings", {
+      method: "PUT",
+      body: JSON.stringify({
+        displayName,
+        targetRoles: roles.join(", "),
+        localOnly,
+      }),
+    });
+    await api("/v1/profile", {
+      method: "PUT",
+      body: JSON.stringify({
+        displayName: displayName || undefined,
+        cvFilename: cvName || undefined,
+        cvText: cvText || undefined,
+        title,
+        locations,
+        workMode,
+      }),
+    });
+  };
+
+  const testProvider = async () => {
+    setTestResult(null);
+    try {
+      if (localOnly) {
+        await api("/v1/settings", {
+          method: "PUT",
+          body: JSON.stringify({
+            localOnly: true,
+            providers: { [runtime]: { enabled: true, baseUrl: endpoint } },
+            taskModels: {
+              cvFit: { provider: runtime, model, tier: "strong" },
+              morningBrief: { provider: runtime, model, tier: "fast" },
+              draft: { provider: runtime, model, tier: "strong" },
+            },
+          }),
+        });
+        await api("/v1/providers/test", {
+          method: "POST",
+          body: JSON.stringify({ provider: runtime, baseUrl: endpoint }),
+        });
+      } else {
+        if (apiKey.trim()) {
+          await api("/v1/settings/keys", {
+            method: "PUT",
+            body: JSON.stringify({ provider: cloud.provider, apiKey: apiKey.trim() }),
+          });
+          setApiKey("");
+        }
+        await api("/v1/settings", {
+          method: "PUT",
+          body: JSON.stringify({
+            localOnly: false,
+            providers: {
+              [cloud.provider]: {
+                enabled: true,
+                ...(cloud.baseUrl ? { baseUrl: cloud.baseUrl } : {}),
+              },
+            },
+            taskModels: {
+              cvFit: { provider: cloud.provider, model, tier: "strong" },
+              morningBrief: { provider: cloud.provider, model, tier: "fast" },
+              draft: { provider: cloud.provider, model, tier: "strong" },
+            },
+          }),
+        });
+        await api("/v1/providers/test", {
+          method: "POST",
+          body: JSON.stringify({ provider: cloud.provider, baseUrl: cloud.baseUrl || undefined }),
+        });
+      }
+      setTestResult("Connection succeeded.");
+    } catch (err) {
+      setTestResult(errorMessage(err, "Connection failed"));
+    }
+  };
+
+  const [connectError, setConnectError] = useState<{ id: string; text: string } | null>(null);
+  const connect = async (connector: "gmail" | "calendar") => {
+    setConnectError(null);
     try {
       await api("/v1/settings", {
         method: "PUT",
-        body: JSON.stringify({
-          displayName,
-          targetRoles,
-          localOnly,
-          onboardingComplete: true,
-        }),
+        body: JSON.stringify({ googleClientId: clientId }),
       });
-      if (mode === "sample") await api("/v1/seed", { method: "POST" });
-      if (mode === "import") {
+      if (clientSecret.trim()) {
+        await api("/v1/settings/google-secret", {
+          method: "PUT",
+          body: JSON.stringify({ clientSecret: clientSecret.trim() }),
+        });
+        setClientSecret("");
+      }
+      const started = await api<{ authUrl: string }>(`/v1/connectors/${connector}/connect`, {
+        method: "POST",
+      });
+      window.open(started.authUrl, "_blank", "noopener");
+    } catch (err) {
+      setConnectError({ id: connector, text: errorMessage(err, "Could not start Google sign-in") });
+    }
+  };
+
+  const checkFolder = async (folder: string) => {
+    const report = await api<{ files: string[] }>(
+      `/v1/import/v07?path=${encodeURIComponent(folder)}`,
+    );
+    setFound(report.files);
+  };
+
+  const finish = async () => {
+    try {
+      await saveProfile();
+      await api("/v1/settings", {
+        method: "PUT",
+        body: JSON.stringify({ onboardingComplete: true, localOnly }),
+      });
+      if (dataMode === "sample") await api("/v1/seed", { method: "POST" });
+      if (dataMode === "import") {
         await api("/v1/import/v07", { method: "POST", body: JSON.stringify({ path: importPath }) });
       }
       await onDone();
@@ -33,104 +182,391 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
   };
 
   return (
-    <div>
+    <div className="wizard">
       <header className="page-head">
         <div>
           <h1>Set up JobSeeker</h1>
           <p>
-            Step {step} of 4. Data stays on this device except calls to the AI provider you choose,
-            and those are redacted.
+            Data stays on this device except calls to the AI provider you choose, which are redacted
+            unless you turn redaction off for that provider.
           </p>
         </div>
       </header>
+      <ol className="steps">
+        {STEPS.map((label, index) => (
+          <li
+            key={label}
+            className={step === index + 1 ? "active" : step > index + 1 ? "done" : ""}
+          >
+            {index + 1} {label}
+          </li>
+        ))}
+      </ol>
+
       {step === 1 ? (
         <section className="card stack">
-          <h2>Profile and target roles</h2>
+          <h2>Profile</h2>
           <label className="field">
-            Your name
+            Your name <span className="req">Required</span>
             <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
           </label>
           <label className="field">
-            Target roles
-            <input
-              value={targetRoles}
-              onChange={(event) => setTargetRoles(event.target.value)}
-              placeholder="Security architect, Dubai"
-            />
+            Current title <span className="opt">Optional</span>
+            <input value={title} onChange={(event) => setTitle(event.target.value)} />
           </label>
-          <button className="btn primary" onClick={() => setStep(2)}>
-            Continue
-          </button>
-        </section>
-      ) : null}
-      {step === 2 ? (
-        <section className="card stack">
-          <h2>AI provider</h2>
-          <p>Choosing a local model keeps every task on this device.</p>
-          <label className="toggle">
-            <span>
-              <strong>Use a local model only</strong>
-              <em>Ollama or LM Studio. Cloud providers stay off.</em>
-            </span>
-            <input
-              type="checkbox"
-              checked={localOnly}
-              onChange={(event) => setLocalOnly(event.target.checked)}
-            />
-          </label>
-          <button className="btn primary" onClick={() => setStep(3)}>
-            Continue
-          </button>
-        </section>
-      ) : null}
-      {step === 3 ? (
-        <section className="card stack">
-          <h2>Gmail and Calendar</h2>
-          <p>
-            Optional. JobSeeker asks only for read-only access: gmail.readonly and
-            calendar.readonly. It never sends mail or edits events. You can connect later in
-            Settings.
-          </p>
-          <button className="btn primary" onClick={() => setStep(4)}>
-            Continue
-          </button>
-        </section>
-      ) : null}
-      {step === 4 ? (
-        <section className="card stack">
-          <h2>Start empty or import</h2>
-          <button className="btn primary" onClick={() => void finish("empty")}>
-            Start empty
-          </button>
-          <button className="btn ghost" onClick={() => void finish("sample")}>
-            Load sample data
-          </button>
           <label className="field">
-            v0.7 data folder
+            Target roles <span className="req">Required</span>
             <span className="field-row">
-              <input value={importPath} onChange={(event) => setImportPath(event.target.value)} />
-              {canPickFolder() ? (
-                <button
-                  className="btn ghost"
-                  type="button"
-                  onClick={() =>
-                    void pickFolder()
-                      .then((selected) => {
-                        if (selected) setImportPath(selected);
-                      })
-                      .catch((err: unknown) =>
-                        setMessage(errorMessage(err, "Folder picker failed")),
-                      )
+              <input
+                value={roleDraft}
+                onChange={(event) => setRoleDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addRole();
                   }
-                >
-                  Choose folder
-                </button>
-              ) : null}
+                }}
+                placeholder="Security architect"
+              />
+              <button className="btn ghost" type="button" onClick={addRole}>
+                Add
+              </button>
             </span>
           </label>
-          <button className="btn ghost" onClick={() => void finish("import")}>
-            Import v0.7 folder
+          <div className="chips">
+            {roles.map((role) => (
+              <button
+                key={role}
+                type="button"
+                className="chip"
+                onClick={() => setRoles(roles.filter((item) => item !== role))}
+              >
+                {role} ×
+              </button>
+            ))}
+          </div>
+          <label className="field">
+            Locations <span className="opt">Optional</span>
+            <input
+              value={locations}
+              onChange={(event) => setLocations(event.target.value)}
+              placeholder="Dubai, Remote"
+            />
+          </label>
+          <label className="field">
+            Work mode
+            <select value={workMode} onChange={(event) => setWorkMode(event.target.value)}>
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="onsite">On-site</option>
+            </select>
+          </label>
+          <label className="field">
+            CV <span className="opt">Optional</span>
+            <input
+              type="file"
+              accept=".txt,.md,.pdf"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                setCvName(file.name);
+                void file.text().then(setCvText);
+              }}
+            />
+          </label>
+          <button
+            className="btn primary"
+            disabled={!displayName.trim() || roles.length === 0}
+            onClick={() => setStep(2)}
+          >
+            Continue
           </button>
+        </section>
+      ) : null}
+
+      {step === 2 ? (
+        <section className="stack">
+          <div className="choice-grid">
+            <button
+              type="button"
+              className={localOnly ? "card choice active" : "card choice"}
+              onClick={() => setLocalOnly(true)}
+            >
+              <h2>Local model</h2>
+              <p>
+                Ollama, LM Studio, or a local OpenAI-compatible endpoint. Nothing leaves this
+                device.
+              </p>
+            </button>
+            <button
+              type="button"
+              className={!localOnly ? "card choice active" : "card choice"}
+              onClick={() => {
+                setLocalOnly(false);
+                setModel("claude-sonnet-4");
+              }}
+            >
+              <h2>Cloud provider</h2>
+              <p>
+                Anthropic, OpenAI, xAI, Google, or OpenRouter. The key stays in the OS keychain.
+              </p>
+            </button>
+          </div>
+          {localOnly ? (
+            <div className="card stack">
+              <label className="field">
+                Runtime
+                <select
+                  value={runtime}
+                  onChange={(event) => {
+                    const next = event.target.value as typeof runtime;
+                    setRuntime(next);
+                    setEndpoint(
+                      next === "ollama" ? "http://127.0.0.1:11434/v1" : "http://127.0.0.1:1234/v1",
+                    );
+                  }}
+                >
+                  <option value="ollama">Ollama</option>
+                  <option value="lmstudio">LM Studio</option>
+                  <option value="openai-compatible">OpenAI-compatible local</option>
+                </select>
+              </label>
+              <label className="field">
+                Endpoint
+                <input value={endpoint} onChange={(event) => setEndpoint(event.target.value)} />
+              </label>
+              <label className="field">
+                Model
+                <input value={model} onChange={(event) => setModel(event.target.value)} />
+              </label>
+              <button className="btn ghost" type="button" onClick={() => void testProvider()}>
+                Test connection
+              </button>
+            </div>
+          ) : (
+            <div className="card stack">
+              <label className="field">
+                Provider
+                <select
+                  value={cloudId}
+                  onChange={(event) => setCloudId(event.target.value as typeof cloudId)}
+                >
+                  {CLOUD.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                API key
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={(event) => setApiKey(event.target.value)}
+                />
+              </label>
+              <label className="field">
+                Model
+                <input value={model} onChange={(event) => setModel(event.target.value)} />
+              </label>
+              <p className="muted">
+                Data stays on this device except calls to the AI provider you choose, which are
+                redacted unless you turn redaction off for that provider.
+              </p>
+              <button className="btn ghost" type="button" onClick={() => void testProvider()}>
+                Test key
+              </button>
+            </div>
+          )}
+          {testResult ? <p className="banner">{testResult}</p> : null}
+          <div className="field-row">
+            <button className="btn ghost" type="button" onClick={() => setStep(1)}>
+              Back
+            </button>
+            <button className="btn ghost" type="button" onClick={() => setStep(3)}>
+              Set up later
+            </button>
+            <button className="btn primary" type="button" onClick={() => setStep(3)}>
+              Continue
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {step === 3 ? (
+        <section className="stack">
+          <div className="card stack">
+            <h2>Google client</h2>
+            <p className="muted">
+              Create a Desktop OAuth client, then paste the id here.{" "}
+              <a
+                href="https://console.cloud.google.com/apis/credentials"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Google Cloud credentials
+              </a>
+            </p>
+            <label className="field">
+              Client id <span className="opt">Optional until you connect</span>
+              <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
+            </label>
+            <label className="field">
+              Client secret <span className="opt">Optional</span>
+              <input
+                type="password"
+                value={clientSecret}
+                onChange={(event) => setClientSecret(event.target.value)}
+              />
+            </label>
+          </div>
+          <article className="card stack">
+            <h2>Gmail</h2>
+            <p>
+              JobSeeker can read mail to spot recruiter threads. The scope is gmail.readonly. It
+              cannot send, delete, or change mail.
+            </p>
+            <button className="btn ghost" type="button" onClick={() => void connect("gmail")}>
+              Connect
+            </button>
+            {connectError?.id === "gmail" ? (
+              <p className="banner error">{connectError.text}</p>
+            ) : null}
+          </article>
+          <article className="card stack">
+            <h2>Calendar</h2>
+            <p>
+              JobSeeker can read events to spot interviews. The scope is calendar.readonly. It
+              cannot create or edit events.
+            </p>
+            <button className="btn ghost" type="button" onClick={() => void connect("calendar")}>
+              Connect
+            </button>
+            {connectError?.id === "calendar" ? (
+              <p className="banner error">{connectError.text}</p>
+            ) : null}
+          </article>
+          <div className="field-row">
+            <button className="btn ghost" type="button" onClick={() => setStep(2)}>
+              Back
+            </button>
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() => {
+                setConnectError(null);
+                setStep(4);
+              }}
+            >
+              Skip for now
+            </button>
+            <button className="btn primary" type="button" onClick={() => setStep(4)}>
+              Continue
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {step === 4 ? (
+        <section className="stack">
+          <div className="choice-grid">
+            <button
+              type="button"
+              className={dataMode === "empty" ? "card choice active" : "card choice"}
+              onClick={() => setDataMode("empty")}
+            >
+              <h2>Start empty</h2>
+              <p>Begin with no roles, contacts, or sample records.</p>
+            </button>
+            <button
+              type="button"
+              className={dataMode === "sample" ? "card choice active" : "card choice"}
+              onClick={() => setDataMode("sample")}
+            >
+              <h2>Load sample data</h2>
+              <p>Add example roles and a sample CV. Your setup choices stay as you left them.</p>
+            </button>
+            <button
+              type="button"
+              className={dataMode === "import" ? "card choice active" : "card choice"}
+              onClick={() => setDataMode("import")}
+            >
+              <h2>Import v0.7</h2>
+              <p>Read an existing JobSeeker data folder.</p>
+            </button>
+          </div>
+          {dataMode === "import" ? (
+            <div className="card stack">
+              <label className="field">
+                v0.7 data folder
+                <span className="field-row">
+                  <input
+                    value={importPath}
+                    onChange={(event) => setImportPath(event.target.value)}
+                  />
+                  {canPickFolder() ? (
+                    <button
+                      className="btn ghost"
+                      type="button"
+                      onClick={() =>
+                        void pickFolder()
+                          .then((selected) => {
+                            if (!selected) return;
+                            setImportPath(selected);
+                            return checkFolder(selected);
+                          })
+                          .catch((err: unknown) =>
+                            setMessage(errorMessage(err, "Folder picker failed")),
+                          )
+                      }
+                    >
+                      Choose folder
+                    </button>
+                  ) : null}
+                  <button
+                    className="btn ghost"
+                    type="button"
+                    onClick={() =>
+                      void checkFolder(importPath).catch((err: unknown) =>
+                        setMessage(errorMessage(err, "Could not check that folder")),
+                      )
+                    }
+                  >
+                    Check folder
+                  </button>
+                </span>
+              </label>
+              {found ? (
+                <p>{found.length ? `Found: ${found.join(", ")}` : "No v0.7 files found."}</p>
+              ) : null}
+            </div>
+          ) : null}
+          <section className="card">
+            <h2>Summary</h2>
+            <p>Name: {displayName || "Not set"}</p>
+            <p>Title: {title || "Not set"}</p>
+            <p>Target roles: {roles.join(", ") || "None"}</p>
+            <p>Locations: {locations || "Not set"}</p>
+            <p>Work mode: {workMode}</p>
+            <p>AI: {localOnly ? `Local model (${runtime})` : cloud.label}</p>
+            <p>
+              Data:{" "}
+              {dataMode === "empty"
+                ? "Start empty"
+                : dataMode === "sample"
+                  ? "Sample data"
+                  : "Import v0.7"}
+            </p>
+          </section>
+          <div className="field-row">
+            <button className="btn ghost" type="button" onClick={() => setStep(3)}>
+              Back
+            </button>
+            <button className="btn primary" type="button" onClick={() => void finish()}>
+              Finish
+            </button>
+          </div>
         </section>
       ) : null}
       {message ? <p className="banner error">{message}</p> : null}

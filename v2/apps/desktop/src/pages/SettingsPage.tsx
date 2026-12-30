@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { api } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import {
@@ -26,7 +27,6 @@ export function SettingsPage({
   const [keyError, setKeyError] = useState<string | null>(null);
   const [importPath, setImportPath] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
-  const [manual, setManual] = useState({ company: "", title: "", jobUrl: "" });
   const [browserDetail, setBrowserDetail] = useState<string | null>(null);
   const [connectors, setConnectors] = useState<
     Array<{
@@ -39,6 +39,19 @@ export function SettingsPage({
     }>
   >([]);
   const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [secretStored, setSecretStored] = useState(false);
+  const [section, setSection] = useState<
+    "profile" | "models" | "keys" | "connectors" | "redaction" | "import"
+  >("models");
+  const [profileInfo, setProfileInfo] = useState<{
+    profilePath: string;
+    lastSweep: { at?: string; stored?: number } | null;
+  } | null>(null);
+  const [careerDraft, setCareerDraft] = useState("");
+  const [linkedinDraft, setLinkedinDraft] = useState("");
+  const [connectorError, setConnectorError] = useState<string | null>(null);
+  const [pendingRedactionOff, setPendingRedactionOff] = useState<string | null>(null);
   const desktopPicker = "__TAURI_INTERNALS__" in window;
 
   const loadKeys = async () => {
@@ -62,6 +75,7 @@ export function SettingsPage({
     const payload = await prefetchSettings();
     rememberSettings(payload);
     setData(payload);
+    setClientId(payload.settings.googleClientId ?? "");
   };
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
@@ -71,9 +85,20 @@ export function SettingsPage({
     void api<typeof connectors>("/v1/connectors")
       .then(setConnectors)
       .catch(() => setConnectors([]));
-    void api<{ available: boolean; detail: string }>("/v1/browser")
-      .then((status) => setBrowserDetail(status.available ? null : status.detail))
+    void api<{
+      available: boolean;
+      detail: string;
+      profilePath: string;
+      lastSweep: { at?: string; stored?: number } | null;
+    }>("/v1/browser")
+      .then((status) => {
+        setBrowserDetail(status.available ? null : status.detail);
+        setProfileInfo({ profilePath: status.profilePath, lastSweep: status.lastSweep });
+      })
       .catch(() => setBrowserDetail(null));
+    void api<{ stored: boolean }>("/v1/settings/google-secret")
+      .then((status) => setSecretStored(status.stored))
+      .catch(() => setSecretStored(false));
   }, [active]);
   useEffect(() => {
     if (!active) return;
@@ -131,8 +156,39 @@ export function SettingsPage({
       </header>
 
       {browserDetail ? <p className="banner error">{browserDetail}</p> : null}
+      <nav className="subnav">
+        {(
+          [
+            ["profile", "Profile"],
+            ["models", "Models & providers"],
+            ["keys", "Provider keys"],
+            ["connectors", "Connectors"],
+            ["redaction", "Redaction & privacy"],
+            ["import", "Import/Export"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            className={section === id ? "btn primary" : "btn ghost"}
+            onClick={() => setSection(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
 
-      <section className="card stack">
+      {section === "profile" ? (
+        <section className="card stack">
+          <h2>Profile</h2>
+          <p>Name: {data.settings.displayName || "Not set"}</p>
+          <p className="muted">
+            Data stays on this device except calls to the AI provider you choose, which are redacted
+            unless you turn redaction off for that provider.
+          </p>
+        </section>
+      ) : null}
+
+      <section className="card stack" hidden={section !== "models"}>
         <label className="toggle">
           <span>
             <strong>Local-only mode</strong>
@@ -154,11 +210,11 @@ export function SettingsPage({
         </label>
       </section>
 
-      <section className="card stack">
+      <section className="card stack" hidden={section !== "redaction"}>
         <h2>Cloud redaction</h2>
         <p className="muted">
-          Redaction is on by default for each cloud provider. It cannot guarantee removing every
-          identifying detail.
+          Data stays on this device except calls to the AI provider you choose, which are redacted
+          unless you turn redaction off for that provider.
         </p>
         {Object.entries(data.settings.providerRedaction).some(([, on]) => on === false) ? (
           <p className="banner error">
@@ -177,17 +233,13 @@ export function SettingsPage({
               checked={data.settings.providerRedaction[provider] !== false}
               onChange={(e) => {
                 const enabled = e.target.checked;
-                if (
-                  !enabled &&
-                  !window.confirm(
-                    `Turn off redaction for ${provider}? Personal details may be sent to that provider.`,
-                  )
-                ) {
+                if (!enabled) {
+                  setPendingRedactionOff(provider);
                   return;
                 }
                 void api("/v1/settings", {
                   method: "PUT",
-                  body: JSON.stringify({ providerRedaction: { [provider]: enabled } }),
+                  body: JSON.stringify({ providerRedaction: { [provider]: true } }),
                 })
                   .then(() => load())
                   .catch((err: unknown) => setError(errorMessage(err, "Could not save redaction")));
@@ -227,7 +279,7 @@ export function SettingsPage({
         </label>
       </section>
 
-      <section className="card stack">
+      <section className="card stack" hidden={section !== "models"}>
         <h2>Per-task models</h2>
         {Object.entries(data.settings.taskModels).map(([task, choice]) => (
           <div key={task} className="model-row">
@@ -282,7 +334,7 @@ export function SettingsPage({
         {error ? <p className="banner error">{error}</p> : null}
       </section>
 
-      <section className="card stack">
+      <section className="card stack" hidden={section !== "keys"}>
         <h2>Provider keys</h2>
         <p className="muted">
           Keys are stored in the OS keychain ({data.secretsBackend}). If the keychain is
@@ -353,7 +405,7 @@ export function SettingsPage({
         {keyError ? <p className="banner error">{keyError}</p> : null}
       </section>
 
-      <section className="card stack">
+      <section className="card stack" hidden={section !== "models"}>
         <h2>Local model endpoints</h2>
         <p className="muted">Local-only mode accepts loopback URLs only.</p>
         {(["ollama", "lmstudio", "openai-compatible"] as const).map((provider) => (
@@ -401,7 +453,7 @@ export function SettingsPage({
         </button>
       </section>
 
-      <section className="card stack">
+      <section className="card stack" hidden={section !== "import"}>
         <h2>Import</h2>
         <label className="field">
           v0.7 data folder
@@ -455,12 +507,12 @@ export function SettingsPage({
         {importError ? <p className="banner error">{importError}</p> : null}
       </section>
 
-      <section className="card stack">
+      <section className="card stack" hidden={section !== "connectors"}>
         <h2>Connectors</h2>
         <p className="muted">
           Gmail and Calendar use read-only scopes. JobSeeker never sends mail or edits events.
-          Sweeps use a dedicated browser profile you sign in to yourself.
         </p>
+        <p>Saved client id: {data.settings.googleClientId || "Not set"}</p>
         <label className="field">
           Google OAuth client id
           <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
@@ -471,18 +523,78 @@ export function SettingsPage({
             void api("/v1/settings", {
               method: "PUT",
               body: JSON.stringify({ googleClientId: clientId }),
-            }).then(() => setSaved("Google client id saved."))
+            })
+              .then(() => {
+                setError(null);
+                setSaved("Google client id saved.");
+                return load();
+              })
+              .catch((err: unknown) => {
+                setSaved(null);
+                setError(errorMessage(err, "Could not save the client id"));
+              })
           }
         >
           Save client id
         </button>
-        {connectors.map((connector) => (
-          <article key={connector.id} className="card">
-            <h3>{connector.label}</h3>
-            <p>{connector.connected ? "Connected" : "Not connected"}</p>
-            <p className="muted">{(connector.scopes ?? []).join(", ") || connector.detail}</p>
-            <p className="muted">Last sync: {connector.lastSync || "Never"}</p>
-            {connector.id === "gmail" || connector.id === "calendar" ? (
+        <label className="field">
+          Google client secret
+          <input
+            type="password"
+            value={clientSecret}
+            onChange={(event) => setClientSecret(event.target.value)}
+            placeholder={secretStored ? "Stored" : "Optional"}
+          />
+        </label>
+        <p className="muted">
+          {secretStored ? "Client secret stored in the OS keychain." : "No client secret stored."}
+        </p>
+        <div className="field-row">
+          <button
+            className="btn ghost"
+            onClick={() =>
+              void api("/v1/settings/google-secret", {
+                method: "PUT",
+                body: JSON.stringify({ clientSecret }),
+              })
+                .then(() => {
+                  setClientSecret("");
+                  setSecretStored(true);
+                  setSaved("Google client secret stored.");
+                })
+                .catch((err: unknown) =>
+                  setError(errorMessage(err, "Could not store the client secret")),
+                )
+            }
+          >
+            Store secret
+          </button>
+          {secretStored ? (
+            <button
+              className="btn ghost"
+              onClick={() =>
+                void api("/v1/settings/google-secret", { method: "DELETE" }).then(() => {
+                  setSecretStored(false);
+                  setSaved("Google client secret removed.");
+                })
+              }
+            >
+              Remove
+            </button>
+          ) : null}
+        </div>
+        {connectors
+          .filter((connector) => connector.id === "gmail" || connector.id === "calendar")
+          .map((connector) => (
+            <article key={connector.id} className="card">
+              <h3>{connector.label}</h3>
+              <p>{connector.connected ? "Connected" : "Not connected"}</p>
+              <p className="muted">
+                {(connector.scopes ?? []).map((scope) => scope.split("/").pop()).join(", ") ||
+                  connector.detail}
+              </p>
+              <p className="muted">Last sync: {connector.lastSync || "Never"}</p>
+              {connectorError ? <p className="banner error">{connectorError}</p> : null}
               <div className="field-row">
                 {connector.connected ? (
                   <button
@@ -509,7 +621,7 @@ export function SettingsPage({
                           );
                         })
                         .catch((err: unknown) =>
-                          setError(errorMessage(err, "Could not start Google sign-in")),
+                          setConnectorError(errorMessage(err, "Could not start Google sign-in")),
                         )
                     }
                   >
@@ -517,48 +629,128 @@ export function SettingsPage({
                   </button>
                 )}
               </div>
-            ) : null}
-          </article>
-        ))}
-        <p className="muted">
-          Data stays on this device except calls to the AI provider you choose, and those are
-          redacted.
+            </article>
+          ))}
+        <h3>Browser profile</h3>
+        <p>Profile path: {profileInfo?.profilePath ?? "Not created yet"}</p>
+        <p>
+          Last sweep:{" "}
+          {profileInfo?.lastSweep?.at
+            ? `${profileInfo.lastSweep.at} · ${profileInfo.lastSweep.stored ?? 0} roles stored`
+            : "Never"}
         </p>
-        <div className="model-row">
-          <input
-            placeholder="Company"
-            value={manual.company}
-            onChange={(e) => setManual({ ...manual, company: e.target.value })}
-          />
-          <input
-            placeholder="Role title"
-            value={manual.title}
-            onChange={(e) => setManual({ ...manual, title: e.target.value })}
-          />
-          <input
-            placeholder="https:// job URL"
-            value={manual.jobUrl}
-            onChange={(e) => setManual({ ...manual, jobUrl: e.target.value })}
-          />
-          <button
-            className="btn ghost"
-            onClick={() =>
-              void api("/v1/manual/role", {
-                method: "POST",
-                body: JSON.stringify({
-                  company: manual.company,
-                  title: manual.title,
-                  jobUrl: manual.jobUrl || undefined,
-                }),
+        <p className="muted">LinkedIn sign-in is checked when a sweep opens the profile.</p>
+        <button
+          className="btn ghost"
+          onClick={() =>
+            void api("/v1/browser/open", { method: "POST" })
+              .then(() => setSaved("Sign in to job boards in the browser window, then close it."))
+              .catch((err: unknown) =>
+                setError(errorMessage(err, "Could not open the browser profile")),
+              )
+          }
+        >
+          Open profile
+        </button>
+        <h3>Sweep targets</h3>
+        <ul>
+          {(data.settings.linkedinUrls ?? []).map((url) => (
+            <li key={url}>
+              {url}{" "}
+              <button
+                className="btn ghost"
+                onClick={() =>
+                  void api("/v1/settings", {
+                    method: "PUT",
+                    body: JSON.stringify({
+                      linkedinUrls: (data.settings.linkedinUrls ?? []).filter(
+                        (item) => item !== url,
+                      ),
+                    }),
+                  }).then(() => load())
+                }
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+          {(data.settings.careersUrls ?? []).map((url) => (
+            <li key={url}>
+              {url}{" "}
+              <button
+                className="btn ghost"
+                onClick={() =>
+                  void api("/v1/settings", {
+                    method: "PUT",
+                    body: JSON.stringify({
+                      careersUrls: (data.settings.careersUrls ?? []).filter((item) => item !== url),
+                    }),
+                  }).then(() => load())
+                }
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+        <label className="field">
+          LinkedIn Jobs search URL
+          <input value={linkedinDraft} onChange={(event) => setLinkedinDraft(event.target.value)} />
+        </label>
+        <label className="field">
+          Careers URL
+          <input value={careerDraft} onChange={(event) => setCareerDraft(event.target.value)} />
+        </label>
+        <button
+          className="btn ghost"
+          onClick={() =>
+            void api("/v1/settings", {
+              method: "PUT",
+              body: JSON.stringify({
+                linkedinUrls: linkedinDraft
+                  ? [...(data.settings.linkedinUrls ?? []), linkedinDraft]
+                  : data.settings.linkedinUrls,
+                careersUrls: careerDraft
+                  ? [...(data.settings.careersUrls ?? []), careerDraft]
+                  : data.settings.careersUrls,
+              }),
+            })
+              .then(() => {
+                setLinkedinDraft("");
+                setCareerDraft("");
+                setError(null);
+                return load();
               })
-                .then(() => setSaved("Role added."))
-                .catch((err: Error) => setSaved(err.message))
-            }
-          >
-            Add role
-          </button>
-        </div>
+              .catch((err: unknown) =>
+                setError(errorMessage(err, "Sweep target must be a public https URL")),
+              )
+          }
+        >
+          Add sweep target
+        </button>
+        <p className="muted">
+          Data stays on this device except calls to the AI provider you choose, which are redacted
+          unless you turn redaction off for that provider.
+        </p>
       </section>
+      {pendingRedactionOff ? (
+        <ConfirmDialog
+          title={`Turn off redaction for ${pendingRedactionOff}?`}
+          body="Personal details may be sent to that provider."
+          confirmLabel="Turn off redaction"
+          onCancel={() => setPendingRedactionOff(null)}
+          onConfirm={() => {
+            const provider = pendingRedactionOff;
+            setPendingRedactionOff(null);
+            void api("/v1/settings", {
+              method: "PUT",
+              body: JSON.stringify({ providerRedaction: { [provider]: false } }),
+            })
+              .then(() => load())
+              .catch((err: unknown) => setError(errorMessage(err, "Could not save redaction")));
+          }}
+        />
+      ) : null}
     </div>
   );
 }
