@@ -1,0 +1,43 @@
+name: v2 macOS checks
+description: Build and smoke the v2 desktop app on macOS.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v5
+      with:
+        node-version: "24"
+        cache: npm
+        cache-dependency-path: v2/package-lock.json
+    - uses: dtolnay/rust-toolchain@stable
+    - shell: bash
+      working-directory: v2
+      run: npm ci
+    - shell: bash
+      working-directory: v2
+      run: npx playwright install chromium
+    - shell: bash
+      working-directory: v2
+      run: npm test
+    - shell: bash
+      working-directory: v2
+      run: npm run build:daemon
+    - shell: bash
+      working-directory: v2
+      run: npm run build -w @jobseeker/desktop
+    - shell: bash
+      working-directory: v2
+      run: npm run prepare:sidecar
+    - name: Build Tauri app
+      shell: bash
+      working-directory: v2/apps/desktop
+      run: npm run tauri build -- --debug --no-bundle
+      env:
+        CI: true
+    - name: Smoke the packaged daemon
+      shell: bash
+      working-directory: v2
+      run: |
+        triple=$(rustc --print host-tuple)
+        node scripts/smoke-packaged-daemon.mjs \
+          --sidecar "apps/desktop/src-tauri/binaries/jobseeker-daemon-${triple}" \
+          --daemon apps/desktop/src-tauri/resources/daemon.mjs

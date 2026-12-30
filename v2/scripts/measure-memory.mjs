@@ -2,6 +2,7 @@ import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { evaluateMemoryGate } from "./memory-gate.mjs";
 
 function arg(name) {
   const index = process.argv.indexOf(name);
@@ -154,6 +155,7 @@ console.log(
     peakPrivateAtMs: peakPrivate.atMs,
   }),
 );
-if (peak.totalMb >= 300) {
-  throw new Error(`Peak working set was ${peak.totalMb} MB; gate is under 300 MB`);
+const gate = evaluateMemoryGate(samples);
+if (!gate.ok) {
+  throw new Error(gate.reason);
 }

@@ -61,38 +61,50 @@ jobs:
             --sidecar "apps/desktop/src-tauri/binaries/jobseeker-daemon-${triple}" \
             --daemon apps/desktop/src-tauri/resources/daemon.mjs
 
+  # A queued macOS job can be cancelled before a runner is assigned. Retry that
+  # case twice. A real macOS failure is not retried. macos-result fails the run
+  # only when an attempt actually ran and failed. If every attempt is cancelled,
+  # the result is "macOS unverified" and the next push schedules macOS again.
   macos:
-    # macos-26 sat queued for 15 minutes and was cancelled on 9f9e8bc, ec941b6, and cf2f287.
     runs-on: macos-latest
-    defaults:
-      run:
-        working-directory: v2
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: v2/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci
-      - run: npx playwright install chromium
-      - run: npm test
-      - run: npm run build:daemon
-      - run: npm run build -w @jobseeker/desktop
-      - run: npm run prepare:sidecar
-      - name: Build Tauri app
-        working-directory: v2/apps/desktop
-        run: npm run tauri build -- --debug --no-bundle
-        env:
-          CI: true
-      - name: Smoke the packaged daemon
+      - uses: ./.github/actions/v2-macos
+
+  macos-retry-1:
+    needs: macos
+    if: always() && needs.macos.result == 'cancelled'
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/v2-macos
+
+  macos-retry-2:
+    needs: [macos, macos-retry-1]
+    if: always() && needs.macos.result == 'cancelled' && needs.macos-retry-1.result == 'cancelled'
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/v2-macos
+
+  macos-result:
+    needs: [macos, macos-retry-1, macos-retry-2]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Record the macOS result
         working-directory: v2
         run: |
-          triple=$(rustc --print host-tuple)
-          node scripts/smoke-packaged-daemon.mjs \
-            --sidecar "apps/desktop/src-tauri/binaries/jobseeker-daemon-${triple}" \
-            --daemon apps/desktop/src-tauri/resources/daemon.mjs
+          status=$(node scripts/macos-ci-verdict.mjs "${{ needs.macos.result }}" "${{ needs.macos-retry-1.result }}" "${{ needs.macos-retry-2.result }}")
+          echo "$status"
+          echo "macOS result: $status" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = "macOS unverified" ]; then
+            echo "::warning::macOS unverified"
+          fi
 
   windows:
     runs-on: windows-latest

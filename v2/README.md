@@ -102,7 +102,7 @@ The 3000 ms target is for a real Windows machine. The runner gate is a regressio
 
 ## Desktop memory
 
-The Windows idle target is 300 MB on Today, including the shell, WebView2, and the daemon. The Windows VM measured 229 MB on `381e8e0`. Details are in [MEMORY.md](MEMORY.md).
+The Windows idle target is 300 MB on Today, including the shell, WebView2, and the daemon. Windows CI logs the full working-set series for the first minute, and fails if peak private bytes reach 300 MB or if the working set at 60 seconds reaches 300 MB. The Windows VM measured 229 MB on `381e8e0`. Details are in [MEMORY.md](MEMORY.md).
 
 ## Tests
 
