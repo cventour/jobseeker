@@ -44,6 +44,14 @@ interface TodayData {
     snoozed_until: string | null;
   }[];
   settings: { timezone: string; taskModels: { morningBrief: { provider: string; model: string } } };
+  dailyRun: {
+    steps: Array<{
+      id: string;
+      status: string;
+      durationMs: number;
+      error: string | null;
+    }>;
+  } | null;
 }
 
 export function TodayPage({
@@ -121,7 +129,8 @@ export function TodayPage({
         timeZone: data.settings.timezone,
       })
     : null;
-  const channelCount = data.receipt?.channels.length ?? 0;
+  const channelCount =
+    data.receipt?.channels?.filter((channel) => channel.detail === "Synced").length ?? 0;
   const briefModel = data.settings.taskModels.morningBrief;
 
   return (
@@ -141,6 +150,34 @@ export function TodayPage({
           </button>
         </div>
       </header>
+
+      {data.dailyRun?.steps?.length ? (
+        <section className="card">
+          <h2>Daily run</h2>
+          <ul>
+            {data.dailyRun.steps.map((step) => (
+              <li key={step.id}>
+                {step.id}: {step.status} ({step.durationMs} ms)
+                {step.error ? ` — ${step.error}` : ""}
+                {step.status === "failed" ? (
+                  <button
+                    className="btn ghost"
+                    onClick={() =>
+                      void api("/v1/run/retry", {
+                        method: "POST",
+                        body: JSON.stringify({ step: step.id }),
+                      }).then(() => load())
+                    }
+                  >
+                    Retry step
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          <p className="muted">Drafts wait in Approvals. Nothing is sent or submitted.</p>
+        </section>
+      ) : null}
 
       <div className="channel-bar">
         {["Gmail", "Calendar", "WhatsApp", "LinkedIn"].map((label) => (

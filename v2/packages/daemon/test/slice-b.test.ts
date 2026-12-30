@@ -1,0 +1,130 @@
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { sweepBoards } from "../src/browser/sweep.js";
+import { applySettingsPatch } from "../src/settings.js";
+import { runDaily, retryDailyStep } from "../src/workflows/daily-run.js";
+import { tempRuntime } from "./helpers.js";
+
+const fixtures = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures");
+
+async function serveFixtures(): Promise<{ base: string; close: () => Promise<void> }> {
+  let applied = 0;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/applied") {
+      applied += 1;
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    const file =
+      req.url === "/linkedin-jobs"
+        ? "linkedin-jobs.html"
+        : req.url === "/careers"
+          ? "careers.html"
+          : req.url === "/jobs/architect"
+            ? "careers-job.html"
+            : "";
+    if (!file) {
+      res.writeHead(404);
+      res.end("missing");
+      return;
+    }
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(fs.readFileSync(path.join(fixtures, file)));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("no port");
+  return {
+    base: `http://127.0.0.1:${address.port}`,
+    applied: () => applied,
+    close: () =>
+      new Promise((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
+  };
+}
+
+describe("browser sweeps", () => {
+  it("reads LinkedIn Jobs and a careers page without applying", async () => {
+    const site = await serveFixtures();
+    const { runtime, cleanup } = tempRuntime();
+    try {
+      const result = await sweepBoards({
+        store: runtime.store,
+        settings: applySettingsPatch(runtime.store, {}),
+        profileDir: runtime.paths.browserProfileDir,
+        urls: [`${site.base}/linkedin-jobs`, `${site.base}/careers`],
+      });
+      expect(result.stored).toBe(2);
+      expect(
+        runtime.store
+          .listRoles()
+          .map((role) => role.title)
+          .sort(),
+      ).toEqual(["Principal Architect", "Security Architect"]);
+      expect(runtime.store.listApprovals()).toHaveLength(0);
+      expect(site.applied()).toBe(0);
+    } finally {
+      cleanup();
+      await site.close();
+    }
+  });
+});
+
+describe("daily run", () => {
+  it("records each step, continues after a failed connector, and leaves drafts in Approvals", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    try {
+      applySettingsPatch(runtime.store, { googleClientId: "client-fixture" });
+      runtime.store.upsertRole({
+        company_name: "Northwind",
+        title: "Security Architect",
+        status: "proposed",
+      });
+      const receipt = await runDaily({
+        store: runtime.store,
+        secrets: runtime.secrets,
+        gate: runtime.gate,
+        registry: runtime.registry,
+        profileDir: runtime.paths.browserProfileDir,
+        sweep: async () => ({ stored: 0, skipped: 0, roles: [] }),
+      });
+      expect(receipt.steps.map((step) => step.id)).toEqual([
+        "sync",
+        "sweep",
+        "fit",
+        "brief",
+        "drafts",
+      ]);
+      expect(receipt.steps.every((step) => step.durationMs >= 0)).toBe(true);
+      const sync = receipt.steps.find((step) => step.id === "sync");
+      expect(sync?.status).toBe("failed");
+      expect(sync?.error).toContain("not connected");
+      expect(receipt.steps.find((step) => step.id === "brief")?.status).toBe("ok");
+      expect(receipt.steps.find((step) => step.id === "drafts")?.status).toBe("ok");
+      expect(receipt.sent).toBe(0);
+      const pending = runtime.store.listApprovals().filter((row) => row.status === "pending");
+      expect(pending.length).toBeGreaterThan(0);
+      expect(pending.every((row) => row.status === "pending")).toBe(true);
+
+      const retried = await retryDailyStep(
+        {
+          store: runtime.store,
+          secrets: runtime.secrets,
+          gate: runtime.gate,
+          registry: runtime.registry,
+          profileDir: runtime.paths.browserProfileDir,
+          sweep: async () => ({ stored: 0, skipped: 0, roles: [] }),
+        },
+        "sweep",
+      );
+      expect(retried.steps.find((step) => step.id === "sweep")?.status).toBe("ok");
+    } finally {
+      cleanup();
+    }
+  });
+});

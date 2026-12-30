@@ -267,7 +267,9 @@ describe("slice A review fixes", () => {
         timeoutMs: 5000,
       });
       expect(second.authUrl).not.toBe(first.authUrl);
+      await new Promise((resolve) => setTimeout(resolve, 30));
       expect(googleConnectStatus("gmail").status).toBe("waiting");
+      expect(googleConnectStatus("gmail")).not.toMatchObject({ status: "error" });
       await disconnectGoogle(
         runtime.secrets,
         "gmail",

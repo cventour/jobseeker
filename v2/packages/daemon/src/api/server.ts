@@ -31,7 +31,8 @@ import { isCalendarDate, tomorrowYmd, zonedYmd } from "../dates.js";
 import { acknowledgeRedaction, applySettingsPatch, loadSettings } from "../settings.js";
 import { GOOGLE_CLIENT_SECRET_ACCOUNT } from "../connectors/connect.js";
 import { reviewCvFit } from "../workflows/cv-fit.js";
-import { runMorningBrief } from "../workflows/morning-brief.js";
+import { retryDailyStep, runDaily } from "../workflows/daily-run.js";
+import { startDailySchedule } from "../workflows/schedule.js";
 import {
   beginGoogleConnect,
   disconnectGoogle,
@@ -536,8 +537,40 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       description: parsed.description ?? null,
     });
   }
+  if (method === "GET" && url.pathname === "/v1/run") {
+    const raw = store.getSetting("lastDailyRun");
+    return raw ? JSON.parse(raw) : { steps: [], sent: 0, channels: [] };
+  }
   if (method === "POST" && url.pathname === "/v1/run") {
-    return runMorningBrief(store, registry, loadSettings(store));
+    return runDaily({
+      store,
+      secrets: runtime.secrets,
+      gate: runtime.gate,
+      registry,
+      profileDir: runtime.paths.browserProfileDir,
+    });
+  }
+  if (method === "POST" && url.pathname === "/v1/run/retry") {
+    const body = (await readBody(req)) as { step?: unknown };
+    if (
+      body.step !== "sync" &&
+      body.step !== "sweep" &&
+      body.step !== "fit" &&
+      body.step !== "brief" &&
+      body.step !== "drafts"
+    ) {
+      throw badRequest("Retry step must be sync, sweep, fit, brief, or drafts");
+    }
+    return retryDailyStep(
+      {
+        store,
+        secrets: runtime.secrets,
+        gate: runtime.gate,
+        registry,
+        profileDir: runtime.paths.browserProfileDir,
+      },
+      body.step,
+    );
   }
   if (method === "GET" && url.pathname === "/v1/mirror") {
     runtime.mirror();
@@ -614,6 +647,7 @@ export function startApi(runtime: Runtime, options?: ApiOptions): Promise<http.S
       process.once("SIGINT", stop);
       process.once("SIGTERM", stop);
       server.on("close", cleanup);
+      startDailySchedule(runtime);
       logLine(`daemon listening on http://${host}:${boundPort}`);
       resolve(server);
     });

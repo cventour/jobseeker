@@ -11,7 +11,7 @@ const EMAIL_RE = bounded("[\\p{L}\\p{N}._%+-]+@[\\p{L}\\p{N}.-]+\\.[\\p{L}]{2,}"
 const PROFILE_URL_RE =
   /https?:\/\/(?:[\w-]+\.)?(?:linkedin\.com|github\.com|xing\.com)\/[^\s)>\]]+/giu;
 const DOB_RE =
-  /(?:date of birth|d\.?o\.?b\.?|born on|ημερομηνία γέννησης|γεννήθηκε)\s*[:-]?\s*\d{1,2}[./-]\d{1,2}[./-]\d{2,4}/giu;
+  /(?:date of birth|d\.?o\.?b\.?|born(?:\s+on)?|ημερομηνία γέννησης|γεννήθηκε)\s*[:-]?\s*(?:\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})/giu;
 const EMIRATES_ID_RE = bounded("784[-\\s]?\\d{4}[-\\s]?\\d{7}[-\\s]?\\d");
 const AFM_RE = /(?:ΑΦΜ|AFM)\s*[:#]?\s*\d{9}/giu;
 const PASSPORT_LABEL_RE = /(?:passport|διαβατήριο)\s*[:#]?\s*[A-Z0-9]{6,9}/giu;
@@ -25,6 +25,7 @@ const ADDRESS_RE = new RegExp(
     `${START}(?:[A-Z][A-Za-z0-9.'-]+\\s+){0,3}(?:Tower|Building|Residence)${END}`,
     `${START}(?:PO Box|P\\.O\\. Box)\\s*\\d+${END}`,
     `${START}[A-Z][A-Za-z]+(?:\\s+[A-Z][A-Za-z]+)?\\s*,\\s*(?:Dubai|Abu Dhabi|Sharjah|Ajman|Fujairah|Ras Al Khaimah|Umm Al Quwain)${END}`,
+    `${START}(?:Al\\s+)?[A-Z][A-Za-z]+(?:\\s+[A-Za-z0-9]+)*\\s+\\d+\\s*,\\s*(?:Dubai|Abu Dhabi|Sharjah|Ajman|Fujairah|Ras Al Khaimah|Umm Al Quwain)${END}`,
     `${START}(?:Οδός|Οδος|Λεωφόρος|Λεωφορος)\\s+[\\p{L}.'-]+(?:\\s+[\\p{L}.'-]+){0,3}\\s+\\d+${END}`,
     `${START}ΤΚ\\s*\\d{3}\\s?\\d{2}${END}`,
     `${START}\\d{1,5}\\s+[\\p{L}.'-]+(?:\\s+[\\p{L}.'-]+){0,3}\\s+(?:street|st|road)${END}`,
@@ -74,6 +75,21 @@ function fold(value: string): string {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
 
+function greekEndings(value: string): string[] {
+  const folded = value.normalize("NFC");
+  const lower = folded.toLocaleLowerCase("el");
+  const endings: string[] = [];
+  const swap = (suffix: string, replacements: string[]) => {
+    if (!lower.endsWith(suffix)) return;
+    const stem = folded.slice(0, folded.length - suffix.length);
+    for (const replacement of replacements) endings.push(stem + replacement);
+  };
+  swap("ος", ["ο", "ου", "ε"]);
+  swap("ης", ["η"]);
+  swap("ας", ["α"]);
+  return endings;
+}
+
 function transliterateGreek(value: string): string {
   const folded = fold(value).replace(/ου/g, "ou").replace(/αι/g, "ai").replace(/ει/g, "ei");
   return [...folded].map((char) => GREEK_TO_LATIN[char] ?? char).join("");
@@ -87,7 +103,7 @@ export function expandKnownNames(names: string[]): string[] {
     const parts = name.split(/\s+/).filter((part) => part.length >= 2);
     const variants = [name, fold(name), transliterateGreek(name)];
     for (const part of parts) {
-      variants.push(part, fold(part), transliterateGreek(part));
+      variants.push(part, fold(part), transliterateGreek(part), ...greekEndings(part));
     }
     if (parts.length > 1) {
       variants.push(parts.map((part) => transliterateGreek(part)).join(" "));

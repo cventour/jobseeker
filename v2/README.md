@@ -70,6 +70,12 @@ The sign-in redirect is a loopback address on `127.0.0.1`. Tokens are stored in 
 
 Data stays on this device except calls to the AI provider you choose, and those are redacted. Redaction cannot guarantee removing every identifying detail.
 
+## Browser sweeps and the daily run
+
+Job boards are read through a Playwright persistent profile in `~/.jobseeker-v2/browser-profile`. Sign in yourself with `jobseeker browser`. Sweeps only read pages. They never click Apply or submit a form.
+
+`jobseeker run` syncs Gmail and Calendar, sweeps LinkedIn Jobs and configured careers pages, scores new roles, writes the morning brief, and queues drafts in Approvals. A failed connector does not stop later steps. Retry one step with `jobseeker run --retry sweep`. Set `dailyRunAt` to `HH:MM` in Settings to schedule the same run.
+
 ## Tests
 
 ```bash

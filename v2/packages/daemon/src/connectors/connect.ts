@@ -33,9 +33,10 @@ export async function beginGoogleConnect(input: {
   if (!input.clientId.trim()) {
     throw new Error("Set your Google OAuth client id before connecting");
   }
-  inflight.get(input.connector)?.close();
+  const previous = inflight.get(input.connector);
   const loopback = await startLoopback(input.timeoutMs);
   inflight.set(input.connector, loopback);
+  previous?.close();
   const pkce = createPkce();
   const authUrl = googleAuthUrl({
     clientId: input.clientId.trim(),
@@ -63,6 +64,7 @@ export async function beginGoogleConnect(input: {
       pending.set(input.connector, { status: "connected", authUrl });
     })
     .catch((error: unknown) => {
+      if (inflight.get(input.connector) !== loopback) return;
       pending.set(input.connector, {
         status: "error",
         authUrl,

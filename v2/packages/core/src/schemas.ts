@@ -130,6 +130,13 @@ export const SettingsPatchSchema = z.object({
     .optional(),
   displayName: z.string().max(80).optional(),
   googleClientId: z.string().max(200).optional(),
+  gmailBackfillMonths: z.number().int().min(1).max(120).optional(),
+  dailyRunAt: z
+    .string()
+    .regex(/^$|^([01]\d|2[0-3]):[0-5]\d$/, "Daily run time must be HH:MM or empty")
+    .optional(),
+  jobSearchQuery: z.string().max(200).optional(),
+  careersUrls: z.array(z.string().url().max(500)).max(20).optional(),
   providerRedaction: z
     .object({
       anthropic: z.boolean(),

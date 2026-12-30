@@ -1,0 +1,240 @@
+import { newId } from "@jobseeker/core";
+import type { JobStore } from "../db/store.js";
+import { nowIso } from "../db/sqlite.js";
+import type { ApprovalGate } from "../approvals/gate.js";
+import { CalendarConnector } from "../connectors/calendar.js";
+import { GmailConnector } from "../connectors/gmail.js";
+import type { SecretStore } from "../secrets/keychain.js";
+import { sweepBoards } from "../browser/sweep.js";
+import type { ProviderRegistry } from "../providers/registry.js";
+import {
+  namesFromStore,
+  needsRedactionPreview,
+  redactForProvider,
+  restoreForProvider,
+} from "../providers/cloud-redact.js";
+import { loadSettings, type AppSettings } from "../settings.js";
+import { reviewCvFit } from "./cv-fit.js";
+import { runMorningBrief } from "./morning-brief.js";
+
+export const DAILY_STEPS = ["sync", "sweep", "fit", "brief", "drafts"] as const;
+export type DailyStepId = (typeof DAILY_STEPS)[number];
+
+export interface DailyStepRecord {
+  id: DailyStepId;
+  status: "ok" | "failed" | "skipped";
+  result: unknown;
+  durationMs: number;
+  error: string | null;
+}
+
+export interface DailyRunReceipt {
+  steps: DailyStepRecord[];
+  sent: number;
+  channels: Array<{ id: string; label: string; detail: string }>;
+}
+
+export interface DailyRunDeps {
+  store: JobStore;
+  secrets: SecretStore;
+  gate: ApprovalGate;
+  registry: ProviderRegistry;
+  profileDir: string;
+  fetchImpl?: typeof fetch;
+  sweep?: typeof sweepBoards;
+}
+
+function step(
+  id: DailyStepId,
+  status: DailyStepRecord["status"],
+  result: unknown,
+  durationMs: number,
+  error: string | null,
+): DailyStepRecord {
+  return { id, status, result, durationMs, error };
+}
+
+async function timed(id: DailyStepId, work: () => Promise<unknown>): Promise<DailyStepRecord> {
+  const started = Date.now();
+  try {
+    const result = await work();
+    return step(id, "ok", result, Date.now() - started, null);
+  } catch (error) {
+    return step(
+      id,
+      "failed",
+      null,
+      Date.now() - started,
+      error instanceof Error ? error.message : "Step failed",
+    );
+  }
+}
+
+async function syncChannels(deps: DailyRunDeps, settings: AppSettings): Promise<unknown> {
+  const clientId = () => settings.googleClientId;
+  const gmail = new GmailConnector(deps.store, deps.secrets, clientId, deps.fetchImpl);
+  const calendar = new CalendarConnector(deps.store, deps.secrets, clientId, deps.fetchImpl);
+  const results: Record<string, unknown> = {};
+  for (const connector of [gmail, calendar]) {
+    try {
+      results[connector.id] = await connector.sync();
+    } catch (error) {
+      results[connector.id] = {
+        error: error instanceof Error ? error.message : "Sync failed",
+      };
+    }
+  }
+  return results;
+}
+
+async function scoreRoles(deps: DailyRunDeps, settings: AppSettings): Promise<unknown> {
+  const pending = deps.store
+    .listRoles()
+    .filter((role) => !role.fit_json && role.status !== "dismissed")
+    .slice(0, 5);
+  const scored: string[] = [];
+  for (const role of pending) {
+    await reviewCvFit(deps.store, deps.registry, settings, role.id);
+    scored.push(role.id);
+  }
+  return { scored };
+}
+
+async function draftApprovals(deps: DailyRunDeps, settings: AppSettings): Promise<unknown> {
+  const resolved = await deps.registry.resolve("draft");
+  if (needsRedactionPreview(settings, resolved.provider.id)) {
+    throw new Error("Review the redaction preview before the first cloud call for this provider");
+  }
+  const existing = new Set(
+    deps.store
+      .listApprovals()
+      .filter((row) => row.status === "pending" || row.status === "edited")
+      .map((row) => row.related_id),
+  );
+  const queued: string[] = [];
+  for (const role of deps.store
+    .listRoles()
+    .filter((item) => item.status === "proposed")
+    .slice(0, 5)) {
+    if (existing.has(role.id)) continue;
+    const raw = `Draft a short note for ${role.title} at ${role.company_name}. Do not send it.`;
+    const redacted = redactForProvider(
+      settings,
+      resolved.provider.id,
+      raw,
+      namesFromStore(deps.store.getProfile().display_name, deps.store.listContacts()),
+    );
+    const completion = await resolved.provider.complete({
+      system: "Write a short application note. Never send or apply. Return plain text.",
+      user: redacted.text,
+      model: resolved.model,
+      dataCategories: ["role", "profile"],
+    });
+    const restored = restoreForProvider(completion.text, redacted.map).trim();
+    const body = (
+      restored.startsWith("{")
+        ? `Draft note for ${role.title} at ${role.company_name}. Review this before any application. Nothing has been sent.`
+        : restored || raw
+    ).slice(0, 4000);
+    const approval = deps.gate.queue({
+      kind: "apply",
+      channel: "manual",
+      recipient: role.company_name,
+      subject: role.title,
+      body,
+      relatedId: role.id,
+      summary: `Draft for ${role.title} at ${role.company_name}`,
+    });
+    queued.push(approval.id);
+  }
+  return { queued, sent: 0 };
+}
+
+export async function runDailyStep(deps: DailyRunDeps, id: DailyStepId): Promise<DailyStepRecord> {
+  const settings = loadSettings(deps.store);
+  if (id === "sync") {
+    const started = Date.now();
+    const result = (await syncChannels(deps, settings)) as Record<string, { error?: string }>;
+    const errors = Object.values(result)
+      .map((item) => item.error)
+      .filter((item): item is string => Boolean(item));
+    return step(
+      id,
+      errors.length ? "failed" : "ok",
+      result,
+      Date.now() - started,
+      errors.join("; ") || null,
+    );
+  }
+  if (id === "sweep") {
+    return timed(id, () =>
+      (deps.sweep ?? sweepBoards)({
+        store: deps.store,
+        settings,
+        profileDir: deps.profileDir,
+      }),
+    );
+  }
+  if (id === "fit") return timed(id, () => scoreRoles(deps, settings));
+  if (id === "brief") {
+    return timed(id, () =>
+      runMorningBrief(deps.store, deps.registry, settings, { recordRun: false }),
+    );
+  }
+  return timed(id, () => draftApprovals(deps, settings));
+}
+
+function dailyReceipt(steps: DailyStepRecord[]): DailyRunReceipt {
+  const sync = steps.find((item) => item.id === "sync")?.result as
+    Record<string, { error?: string }> | undefined;
+  return {
+    steps,
+    sent: 0,
+    channels: ["gmail", "calendar"].map((id) => ({
+      id,
+      label: id === "gmail" ? "Gmail" : "Calendar",
+      detail: sync?.[id]?.error ?? "Synced",
+    })),
+  };
+}
+
+export async function runDaily(deps: DailyRunDeps): Promise<DailyRunReceipt> {
+  const runId = newId("run");
+  deps.store.insertRun({
+    id: runId,
+    started_at: nowIso(),
+    finished_at: null,
+    status: "running",
+    receipt_json: null,
+  });
+  const steps: DailyStepRecord[] = [];
+  for (const id of DAILY_STEPS) {
+    steps.push(await runDailyStep(deps, id));
+  }
+  const receipt = dailyReceipt(steps);
+  const failed = steps.some((item) => item.status === "failed");
+  deps.store.updateRun(runId, {
+    finished_at: nowIso(),
+    status: failed ? "partial" : "ok",
+    receipt_json: JSON.stringify(receipt),
+  });
+  deps.store.setSetting("lastDailyRun", JSON.stringify(receipt));
+  return receipt;
+}
+
+export async function retryDailyStep(
+  deps: DailyRunDeps,
+  id: DailyStepId,
+): Promise<DailyRunReceipt> {
+  const raw = deps.store.getSetting("lastDailyRun");
+  const previous = raw
+    ? (JSON.parse(raw) as DailyRunReceipt)
+    : { steps: [], sent: 0, channels: [] };
+  const next = await runDailyStep(deps, id);
+  const steps = DAILY_STEPS.map(
+    (stepId) => previous.steps.find((item) => item.id === stepId) ?? next,
+  ).map((item) => (item.id === id ? next : item));
+  const receipt = dailyReceipt(steps);
+  deps.store.setSetting("lastDailyRun", JSON.stringify(receipt));
+  return receipt;
+}

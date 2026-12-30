@@ -24,15 +24,19 @@ export async function runMorningBrief(
   store: JobStore,
   registry: ProviderRegistry,
   settings: AppSettings,
+  options?: { recordRun?: boolean },
 ): Promise<MorningBriefResult> {
+  const recordRun = options?.recordRun !== false;
   const runId = newId("run");
-  store.insertRun({
-    id: runId,
-    started_at: nowIso(),
-    finished_at: null,
-    status: "running",
-    receipt_json: null,
-  });
+  if (recordRun) {
+    store.insertRun({
+      id: runId,
+      started_at: nowIso(),
+      finished_at: null,
+      status: "running",
+      receipt_json: null,
+    });
+  }
 
   const snapshot = {
     tasks: store.listTasks().filter((t) => t.status === "open"),
@@ -72,7 +76,7 @@ export async function runMorningBrief(
       redacted.map,
     );
   } catch (error) {
-    store.updateRun(runId, { finished_at: nowIso(), status: "failed" });
+    if (recordRun) store.updateRun(runId, { finished_at: nowIso(), status: "failed" });
     throw error;
   }
 
@@ -87,11 +91,13 @@ export async function runMorningBrief(
     timezone: settings.timezone,
     brief: result,
   };
-  store.updateRun(runId, {
-    finished_at: nowIso(),
-    status: "ok",
-    receipt_json: JSON.stringify(receipt),
-  });
+  if (recordRun) {
+    store.updateRun(runId, {
+      finished_at: nowIso(),
+      status: "ok",
+      receipt_json: JSON.stringify(receipt),
+    });
+  }
   store.setSetting("lastBrief", JSON.stringify(result));
   audit(store, "run", "Morning brief completed (read-only)", {
     provider: providerId,

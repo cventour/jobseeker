@@ -4,6 +4,7 @@ import type { SecretStore } from "../secrets/keychain.js";
 import { isJobRelated, parseMailbox } from "./classify.js";
 import { accessTokenFor, googleErrorStatus, googleGet, readTokens } from "./google-session.js";
 import type { ChannelConnector, ConnectorStatus } from "./types.js";
+import { loadSettings } from "../settings.js";
 
 interface GmailHeader {
   name: string;
@@ -116,21 +117,36 @@ export class GmailConnector implements ChannelConnector {
     )) as { emailAddress?: string; historyId?: string };
     if (profile.emailAddress) this.store.setSetting("gmailAddress", profile.emailAddress);
     const cursor = this.store.getSetting("gmailHistoryId");
+    const backfillToken = this.store.getSetting("gmailBackfillPageToken");
     let ids: string[] = [];
     let historyId = cursor ?? "";
-    if (cursor) {
+    let backfillDone = Boolean(cursor) && !backfillToken;
+    if (cursor && !backfillToken) {
       try {
         const page = await this.historyIds(token, cursor);
         ids = page.ids;
         historyId = page.lastHistoryId ?? cursor;
       } catch (error) {
         if (googleErrorStatus(error) !== 404) throw error;
-        ids = await this.initialIds(token);
-        historyId = profile.historyId ?? cursor;
+        this.store.setSetting("gmailHistoryId", "");
+        backfillDone = false;
       }
-    } else {
-      ids = await this.initialIds(token);
-      historyId = profile.historyId ?? "";
+    }
+    if (!backfillDone) {
+      if (!this.store.getSetting("gmailBackfillHistoryId") && profile.historyId) {
+        this.store.setSetting("gmailBackfillHistoryId", profile.historyId);
+      }
+      const page = await this.backfillPage(token, backfillToken ?? "");
+      ids = page.ids;
+      if (page.nextPageToken) {
+        this.store.setSetting("gmailBackfillPageToken", page.nextPageToken);
+        historyId = "";
+      } else {
+        this.store.setSetting("gmailBackfillPageToken", "");
+        historyId = this.store.getSetting("gmailBackfillHistoryId") || profile.historyId || "";
+        this.store.setSetting("gmailBackfillHistoryId", "");
+        backfillDone = true;
+      }
     }
     let stored = 0;
     let skipped = 0;
@@ -150,26 +166,31 @@ export class GmailConnector implements ChannelConnector {
       this.storeMessage(message, subject, from, body);
       stored += 1;
     }
-    if (historyId) this.store.setSetting("gmailHistoryId", historyId);
+    if (historyId && backfillDone) this.store.setSetting("gmailHistoryId", historyId);
     this.store.setSetting("gmailLastSync", new Date().toISOString());
     return { stored, skipped, historyId };
   }
 
-  private async initialIds(token: string): Promise<string[]> {
-    const ids: string[] = [];
-    let pageToken = "";
-    do {
-      const params = new URLSearchParams({ maxResults: "50" });
-      if (pageToken) params.set("pageToken", pageToken);
-      const list = (await googleGet(
-        `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
-        token,
-        this.fetchImpl,
-      )) as { messages?: Array<{ id: string }>; nextPageToken?: string };
-      ids.push(...(list.messages ?? []).map((item) => item.id));
-      pageToken = list.nextPageToken ?? "";
-    } while (pageToken && ids.length < 200);
-    return ids;
+  private async backfillPage(
+    token: string,
+    pageToken: string,
+  ): Promise<{ ids: string[]; nextPageToken: string }> {
+    const months = loadSettings(this.store).gmailBackfillMonths;
+    const windowMonths = Number.isFinite(months) && months > 0 ? Math.min(months, 120) : 12;
+    const params = new URLSearchParams({
+      maxResults: "50",
+      q: `newer_than:${windowMonths}m`,
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const list = (await googleGet(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages?${params}`,
+      token,
+      this.fetchImpl,
+    )) as { messages?: Array<{ id: string }>; nextPageToken?: string };
+    return {
+      ids: (list.messages ?? []).map((item) => item.id),
+      nextPageToken: list.nextPageToken ?? "",
+    };
   }
 
   private async historyIds(

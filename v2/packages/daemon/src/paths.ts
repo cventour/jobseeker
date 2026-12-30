@@ -9,6 +9,7 @@ export interface AppPaths {
   mirrorDir: string;
   logFile: string;
   connectionFile: string;
+  browserProfileDir: string;
 }
 
 export function resolveHome(override?: string): string {
@@ -27,6 +28,7 @@ export function appPaths(home = resolveHome()): AppPaths {
     mirrorDir: path.join(home, "mirror"),
     logFile: path.join(home, "daemon.log"),
     connectionFile: path.join(home, "connection.json"),
+    browserProfileDir: path.join(home, "browser-profile"),
   };
 }
 

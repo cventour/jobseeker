@@ -21,6 +21,10 @@ export interface AppSettings {
   timezone: string;
   displayName: string;
   googleClientId: string;
+  gmailBackfillMonths: number;
+  dailyRunAt: string;
+  jobSearchQuery: string;
+  careersUrls: string[];
   providerRedaction: Partial<Record<ProviderId, boolean>>;
   redactionAck: Partial<Record<ProviderId, boolean>>;
   taskModels: Record<TaskKind, TaskModelChoice>;
@@ -35,6 +39,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   timezone: "Asia/Dubai",
   displayName: "",
   googleClientId: "",
+  gmailBackfillMonths: 12,
+  dailyRunAt: "",
+  jobSearchQuery: "",
+  careersUrls: [],
   providerRedaction: {
     anthropic: true,
     openai: true,

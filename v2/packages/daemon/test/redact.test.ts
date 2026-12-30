@@ -82,6 +82,32 @@ describe("reversible redaction", () => {
     expect(restored.detail).toBe("Sam@Example.com");
   });
 
+  it("redacts an area, number, and emirate tail after a villa", () => {
+    const source = "Villa 12, Al Barsha 2, Dubai";
+    const redacted = redactPersonalDetails(source);
+    expect(redacted.text).not.toContain("Al Barsha 2, Dubai");
+    expect(redacted.text).not.toContain("Villa 12");
+    expect(restorePersonalDetails(redacted.text, redacted.map)).toBe(source);
+  });
+
+  it("redacts Greek genitive and vocative endings of a known name", () => {
+    const source = "Πες στον Χρήστο και στον Βεντούρη ότι το βιογραφικό του Χρήστου έφτασε.";
+    const redacted = redactPersonalDetails(source, ["Χρήστος Βεντούρης"]);
+    expect(redacted.text).not.toContain("Χρήστο");
+    expect(redacted.text).not.toContain("Χρήστου");
+    expect(redacted.text).not.toContain("Βεντούρη");
+    expect(restorePersonalDetails(redacted.text, redacted.map)).toBe(source);
+  });
+
+  it("redacts free-text dates of birth near birth keywords", () => {
+    const source = "born 17/07/2006. DOB 17.07.2006. Date of birth 17 July 2006.";
+    const redacted = redactPersonalDetails(source);
+    expect(redacted.text).not.toContain("17/07/2006");
+    expect(redacted.text).not.toContain("17.07.2006");
+    expect(redacted.text).not.toContain("17 July 2006");
+    expect(restorePersonalDetails(redacted.text, redacted.map)).toBe(source);
+  });
+
   it("leaves ordinary role text alone", () => {
     const source = "Principal Security Architect in Dubai, hybrid, 12 years experience.";
     const redacted = redactPersonalDetails(source, ["Alex Carter"]);

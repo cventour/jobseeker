@@ -122,6 +122,9 @@ export function todayView(store: JobStore) {
     roles,
     otherRoles: roles.filter((role) => !featured.has(role.id)).slice(0, 2),
     pendingApprovals: store.listApprovals().filter((a) => a.status === "pending").length,
+    dailyRun: store.getSetting("lastDailyRun")
+      ? JSON.parse(store.getSetting("lastDailyRun") as string)
+      : null,
     snoozed: store.listTasks().filter((task) => task.status === "snoozed"),
     empty: Object.values(store.counts()).every((count) => count === 0),
   };

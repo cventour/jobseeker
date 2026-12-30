@@ -163,6 +163,73 @@ describe("Gmail and Calendar fixture sync", () => {
     }
   });
 
+  it("keeps a Gmail backfill cursor and does not save historyId until the window is imported", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    try {
+      await writeTokens(runtime.secrets, "gmail", {
+        accessToken: "access-fixture",
+        refreshToken: "refresh-fixture",
+        expiry: Date.now() + 3600_000,
+        scope: GMAIL_SCOPE,
+        tokenType: "Bearer",
+      });
+      const message = (id: string) => ({
+        id,
+        threadId: `thr-${id}`,
+        snippet: "Interview invitation",
+        payload: {
+          headers: [
+            { name: "Subject", value: "Interview invitation" },
+            { name: "From", value: "Hiring <hiring@example.com>" },
+          ],
+          body: { data: Buffer.from("Interview invitation").toString("base64url") },
+        },
+      });
+      const fetchImpl = (async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("/profile")) {
+          return new Response(
+            JSON.stringify({ emailAddress: "alex@example.com", historyId: "500" }),
+            {
+              status: 200,
+            },
+          );
+        }
+        if (url.includes("/messages?") && !url.includes("pageToken")) {
+          return new Response(
+            JSON.stringify({ messages: [{ id: "old1" }], nextPageToken: "page-2" }),
+            { status: 200 },
+          );
+        }
+        if (url.includes("pageToken=page-2")) {
+          return new Response(JSON.stringify({ messages: [{ id: "old2" }] }), { status: 200 });
+        }
+        if (url.includes("/messages/old1"))
+          return new Response(JSON.stringify(message("old1")), { status: 200 });
+        if (url.includes("/messages/old2"))
+          return new Response(JSON.stringify(message("old2")), { status: 200 });
+        return new Response(JSON.stringify({ error: { message: url } }), { status: 404 });
+      }) as typeof fetch;
+      const gmail = new GmailConnector(
+        runtime.store,
+        runtime.secrets,
+        () => "client-fixture",
+        fetchImpl,
+      );
+      const first = await gmail.sync();
+      expect(first.stored).toBe(1);
+      expect(runtime.store.getSetting("gmailHistoryId") ?? "").toBe("");
+      expect(runtime.store.getSetting("gmailBackfillPageToken")).toBe("page-2");
+      const second = await gmail.sync();
+      expect(second.stored).toBe(1);
+      expect(runtime.store.getSetting("gmailBackfillPageToken") ?? "").toBe("");
+      expect(runtime.store.getSetting("gmailHistoryId")).toBe("500");
+      expect(runtime.store.listConversations()).toHaveLength(2);
+    } finally {
+      cleanup();
+    }
+  });
+
   it("deletes the keychain token on disconnect", async () => {
     const { runtime, cleanup } = tempRuntime();
     try {

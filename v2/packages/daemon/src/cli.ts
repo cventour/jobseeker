@@ -7,6 +7,8 @@ import { seedSample } from "./seed/sample.js";
 import { roleView, todayView } from "./views.js";
 import { reviewCvFit } from "./workflows/cv-fit.js";
 import { runMorningBrief } from "./workflows/morning-brief.js";
+import { retryDailyStep, runDaily, type DailyStepId } from "./workflows/daily-run.js";
+import { openBrowserProfile } from "./browser/sweep.js";
 import { loadSettings } from "./settings.js";
 import { logLine } from "./log.js";
 import { daemonJson, findRunningDaemon } from "./daemon-client.js";
@@ -185,6 +187,53 @@ async function main(): Promise<void> {
       }
       return;
     }
+    if (cmd === "run") {
+      const retry = arg("--retry");
+      if (daemon) {
+        const pathName = retry ? "/v1/run/retry" : "/v1/run";
+        console.log(
+          JSON.stringify(
+            await daemonJson(daemon, pathName, {
+              method: "POST",
+              body: retry ? JSON.stringify({ step: retry }) : undefined,
+            }),
+            null,
+            2,
+          ),
+        );
+      } else if (retry) {
+        const receipt = await retryDailyStep(
+          {
+            store: runtime!.store,
+            secrets: runtime!.secrets,
+            gate: runtime!.gate,
+            registry: runtime!.registry,
+            profileDir: runtime!.paths.browserProfileDir,
+          },
+          retry as DailyStepId,
+        );
+        runtime!.mirror();
+        console.log(JSON.stringify(receipt, null, 2));
+      } else {
+        const receipt = await runDaily({
+          store: runtime!.store,
+          secrets: runtime!.secrets,
+          gate: runtime!.gate,
+          registry: runtime!.registry,
+          profileDir: runtime!.paths.browserProfileDir,
+        });
+        runtime!.mirror();
+        console.log(JSON.stringify(receipt, null, 2));
+      }
+      return;
+    }
+    if (cmd === "browser") {
+      const { appPaths, resolveHome } = await import("./paths.js");
+      const context = await openBrowserProfile(appPaths(resolveHome(home)).browserProfileDir, true);
+      console.log("Sign in to job boards in this browser window, then close it.");
+      await new Promise<void>((resolve) => context.on("close", () => resolve()));
+      return;
+    }
     if (cmd === "brief") {
       if (daemon) {
         console.log(
@@ -260,6 +309,8 @@ async function main(): Promise<void> {
   jobseeker roles
   jobseeker role <id>
   jobseeker review <id>
+  jobseeker run [--retry sync|sweep|fit|brief|drafts]
+  jobseeker browser
   jobseeker brief
   jobseeker approvals
   jobseeker approve <id>

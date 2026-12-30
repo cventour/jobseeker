@@ -26,6 +26,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
       - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
@@ -67,6 +68,7 @@ jobs:
           cache-dependency-path: v2/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - run: npx playwright install chromium
       - run: npm test
       - run: npm run build:daemon
       - run: npm run build -w @jobseeker/desktop
@@ -91,6 +93,7 @@ jobs:
           cache-dependency-path: v2/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - run: npx playwright install chromium
       - run: npm test
       - run: npm run build:daemon
       - run: npm run build -w @jobseeker/desktop
