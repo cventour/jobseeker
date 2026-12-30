@@ -16,8 +16,9 @@ kiosk1 r11 measured `8096d29` at 347 to 375 MB idle on Today. kiosk1 r12 measure
 
 ## What changed
 
-- Windows WebView2 arguments keep the existing wry defaults and add `--renderer-process-limit=2`, `--disable-background-networking`, and disabled Translate, Media Router, Optimization Hints, and interest-feed suggestions. GPU rasterization stays on.
-- When the window is unfocused, idle for 8 seconds, or minimized, the shell sets `MemoryUsageTargetLevel` to Low on `ICoreWebView2_19`. `TrySuspend` still runs only while the window is minimized. Focusing the window sets the level back to Normal and resumes the web view.
+- Windows WebView2 arguments keep the existing wry defaults and add `--renderer-process-limit=1`, `--disable-background-networking`, and disabled Translate, Media Router, Optimization Hints, and interest-feed suggestions. GPU rasterization stays on.
+- When the window is unfocused, idle for 3 seconds, or minimized, the shell sets `MemoryUsageTargetLevel` to Low on `ICoreWebView2_19`. The low target is also set as soon as the first page finishes loading. `TrySuspend` still runs only while the window is minimized. Focusing the window sets the level back to Normal and resumes the web view.
+- The renderer process limit is 1.
 - Today stays in the first bundle. Settings and the other screens load on demand. Settings data is fetched 1.5 s after Today is ready.
 
 ## Linux debug build, Today idle

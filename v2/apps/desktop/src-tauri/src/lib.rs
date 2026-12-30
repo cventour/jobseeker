@@ -456,7 +456,7 @@ fn set_webview_memory(app: &tauri::AppHandle, low: bool, suspend: bool) {
 fn schedule_idle_memory(app: tauri::AppHandle) {
     let generation = bump_idle_generation();
     std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(8));
+        std::thread::sleep(Duration::from_secs(3));
         if idle_generation().load(Ordering::SeqCst) != generation {
             return;
         }
@@ -763,6 +763,7 @@ fn watch_daemon_ready(app: tauri::AppHandle) {
 fn mark_ready(app: tauri::AppHandle) -> Result<(), String> {
     write_startup_marker("startup-ready");
     splash::close();
+    set_webview_memory(&app, true, false);
     schedule_idle_memory(app);
     Ok(())
 }
@@ -803,10 +804,12 @@ pub fn run() {
             write_startup_marker("startup-setup-ms");
             Ok(())
         })
-        .on_page_load(|_webview, payload| {
+        .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 write_startup_marker("startup-webview-ms");
                 splash::close();
+                set_webview_memory(webview.app_handle(), true, false);
+                schedule_idle_memory(webview.app_handle().clone());
             }
         })
         .on_window_event(|window, event| {

@@ -121,6 +121,9 @@ function sampleLinux(rootPid) {
 const samples = [];
 for (const atMs of [15000, 30000, 45000]) {
   await new Promise((resolve) => setTimeout(resolve, 15000));
+  if (child.exitCode != null) {
+    throw new Error(`Desktop process exited before the ${atMs / 1000}s memory sample`);
+  }
   const split = process.platform === "win32" ? sampleWindows(child.pid) : sampleLinux(child.pid);
   samples.push({ atMs, ...split });
   console.log(
