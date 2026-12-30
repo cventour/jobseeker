@@ -115,7 +115,19 @@ export const SettingsPatchSchema = z.object({
   redactPersonalDetails: z.boolean().optional(),
   keepUnreadChatsUnread: z.boolean().optional(),
   ignorePrivateConversations: z.boolean().optional(),
-  timezone: z.string().min(1).max(80).optional(),
+  timezone: z
+    .string()
+    .min(1)
+    .max(80)
+    .refine((value) => {
+      try {
+        Intl.DateTimeFormat("en-US", { timeZone: value });
+        return true;
+      } catch {
+        return false;
+      }
+    }, "Timezone must be a valid IANA name")
+    .optional(),
   displayName: z.string().max(80).optional(),
   taskModels: z
     .object({

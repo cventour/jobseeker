@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{LogicalSize, Manager, RunEvent, WindowEvent};
+use tauri::{LogicalPosition, LogicalSize, Manager, RunEvent, WindowEvent};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -47,6 +47,7 @@ fn assign_kill_on_close(child: &Child) -> Option<isize> {
             std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         );
         if ok == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
+            eprintln!("job object assignment failed; sidecar kill-on-close is not guaranteed");
             CloseHandle(job);
             return None;
         }
@@ -183,11 +184,24 @@ fn spawn_daemon(app: &tauri::AppHandle) {
         cmd.env("JOBSEEKER_V2_HOME", home);
     }
     cmd.env("JOBSEEKER_PARENT_PID", std::process::id().to_string());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     if let Ok(child) = cmd.spawn() {
         #[cfg(windows)]
-        if let Some(job) = assign_kill_on_close(&child) {
+        {
             if let Some(state) = app.try_state::<KillOnCloseJob>() {
-                *state.0.lock().unwrap() = Some(job);
+                let mut slot = state.0.lock().unwrap();
+                if slot.is_none() {
+                    if let Some(job) = assign_kill_on_close(&child) {
+                        *slot = Some(job);
+                    }
+                }
+            } else if assign_kill_on_close(&child).is_none() {
+                eprintln!("job object assignment failed; sidecar kill-on-close is not guaranteed");
             }
         }
         if let Some(state) = app.try_state::<DaemonChild>() {
@@ -204,13 +218,39 @@ fn fit_window_to_work_area(app: &tauri::AppHandle) {
     let Ok(Some(monitor)) = window.current_monitor() else {
         return;
     };
-    let scale = monitor.scale_factor();
+    let scale = window
+        .scale_factor()
+        .unwrap_or_else(|_| monitor.scale_factor());
     let area = monitor.work_area();
-    let max_w = ((area.size.width as f64) / scale).floor() as u32;
-    let max_h = ((area.size.height as f64) / scale).floor() as u32;
-    let width = 1180.min(max_w.saturating_sub(8)).max(1024.min(max_w));
-    let height = 740.min(max_h.saturating_sub(8)).max(640.min(max_h));
+    let work_x = (area.position.x as f64) / scale;
+    let work_y = (area.position.y as f64) / scale;
+    let work_w = (area.size.width as f64) / scale;
+    let work_h = (area.size.height as f64) / scale;
+    let inner = window.inner_size().ok();
+    let outer = window.outer_size().ok();
+    let deco_w = match (inner, outer) {
+        (Some(inner), Some(outer)) if outer.width >= inner.width => {
+            ((outer.width - inner.width) as f64) / scale
+        }
+        _ => 16.0,
+    };
+    let deco_h = match (inner, outer) {
+        (Some(inner), Some(outer)) if outer.height >= inner.height => {
+            ((outer.height - inner.height) as f64) / scale
+        }
+        _ => 40.0,
+    };
+    let max_w = (work_w - deco_w).floor().max(1.0);
+    let max_h = (work_h - deco_h).floor().max(1.0);
+    let width = 1180f64.min(max_w).max(1024f64.min(max_w));
+    let min_height = if max_h >= 700.0 { 700.0 } else { max_h };
+    let height = 740f64.min(max_h).max(min_height);
     let _ = window.set_size(LogicalSize::new(width, height));
+    let outer_w = width + deco_w;
+    let outer_h = height + deco_h;
+    let x = work_x + ((work_w - outer_w) / 2.0).max(0.0);
+    let y = work_y + ((work_h - outer_h) / 2.0).max(0.0);
+    let _ = window.set_position(LogicalPosition::new(x, y));
 }
 
 fn stop_daemon(app: &tauri::AppHandle) {

@@ -308,12 +308,22 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
           (row) => (row.related_id === id || row.related_id === linked) && row.status === "open",
         );
     if (!task) throw notFound("Task not found");
-    const body = (await readBody(req)) as { until?: unknown };
+    const body = await readBody(req);
+    if (body === null || typeof body !== "object" || Array.isArray(body)) {
+      throw badRequest("Snooze body must be a JSON object");
+    }
+    const untilValue = (body as { until?: unknown }).until;
+    if (untilValue !== undefined && typeof untilValue !== "string") {
+      throw badRequest("Snooze date must be a YYYY-MM-DD string");
+    }
     const settings = loadSettings(store);
     const until =
-      typeof body.until === "string" && body.until.trim()
-        ? body.until.trim()
-        : tomorrowYmd(settings.timezone);
+      typeof untilValue === "string" && untilValue.trim()
+        ? untilValue.trim()
+        : untilValue === undefined
+          ? tomorrowYmd(settings.timezone)
+          : "";
+    if (!until) throw badRequest("Snooze date must be a real YYYY-MM-DD date");
     if (!isCalendarDate(until)) throw badRequest("Snooze date must be a real YYYY-MM-DD date");
     if (until <= zonedYmd(settings.timezone)) {
       throw badRequest("Snooze date must be after today");
@@ -337,7 +347,13 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     return Promise.all(defaultConnectors().map((c) => c.status()));
   }
   if (method === "GET" && url.pathname === "/v1/settings") {
-    const settings = loadSettings(store);
+    return {
+      settings: loadSettings(store),
+      profile: store.getProfile(),
+      secretsBackend: runtime.secrets.backend,
+    };
+  }
+  if (method === "GET" && url.pathname === "/v1/settings/keys") {
     const providers = ["anthropic", "openai", "openai-compatible", "lmstudio"] as const;
     const keys = Object.fromEntries(
       await Promise.all(
@@ -347,12 +363,7 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
         ]),
       ),
     ) as Record<(typeof providers)[number], boolean>;
-    return {
-      settings,
-      keysPresent: keys,
-      profile: store.getProfile(),
-      secretsBackend: runtime.secrets.backend,
-    };
+    return { keysPresent: keys, secretsBackend: runtime.secrets.backend };
   }
   if (method === "PUT" && url.pathname === "/v1/settings") {
     return applySettingsPatch(store, SettingsPatchSchema.parse(await readBody(req)));

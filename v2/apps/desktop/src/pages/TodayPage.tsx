@@ -167,50 +167,53 @@ export function TodayPage({
                 </div>
                 <div className="need-actions">
                   {item.kind === "followup" ? (
-                    <>
-                      <button
-                        className="btn ghost"
-                        onClick={() =>
-                          void api(`/v1/tasks/${item.relatedId}/snooze`, {
-                            method: "POST",
-                            body: JSON.stringify({}),
-                          })
-                            .then(() => {
-                              onNotice("Follow-up snoozed until tomorrow.");
-                              return load();
+                    <details className="snooze-menu">
+                      <summary className="btn ghost">Snooze</summary>
+                      <div className="snooze-panel">
+                        <button
+                          className="btn ghost"
+                          onClick={() =>
+                            void api(`/v1/tasks/${item.relatedId}/snooze`, {
+                              method: "POST",
+                              body: JSON.stringify({}),
                             })
-                            .catch((err: Error) => onNotice(err.message))
-                        }
-                      >
-                        Snooze until tomorrow
-                      </button>
-                      <input
-                        type="date"
-                        aria-label="Snooze until date"
-                        value={snoozeDate}
-                        onChange={(event) => setSnoozeDate(event.target.value)}
-                      />
-                      <button
-                        className="btn ghost"
-                        onClick={() => {
-                          if (!snoozeDate) {
-                            onNotice("Choose a snooze date first.");
-                            return;
+                              .then(() => {
+                                onNotice("Follow-up snoozed until tomorrow.");
+                                return load();
+                              })
+                              .catch((err: Error) => onNotice(err.message))
                           }
-                          void api(`/v1/tasks/${item.relatedId}/snooze`, {
-                            method: "POST",
-                            body: JSON.stringify({ until: snoozeDate }),
-                          })
-                            .then(() => {
-                              onNotice(`Follow-up snoozed until ${snoozeDate}.`);
-                              return load();
+                        >
+                          Until tomorrow
+                        </button>
+                        <input
+                          type="date"
+                          aria-label="Snooze until date"
+                          value={snoozeDate}
+                          onChange={(event) => setSnoozeDate(event.target.value)}
+                        />
+                        <button
+                          className="btn ghost"
+                          onClick={() => {
+                            if (!snoozeDate) {
+                              onNotice("Choose a snooze date first.");
+                              return;
+                            }
+                            void api(`/v1/tasks/${item.relatedId}/snooze`, {
+                              method: "POST",
+                              body: JSON.stringify({ until: snoozeDate }),
                             })
-                            .catch((err: Error) => onNotice(err.message));
-                        }}
-                      >
-                        Snooze until date
-                      </button>
-                    </>
+                              .then(() => {
+                                onNotice(`Follow-up snoozed until ${snoozeDate}.`);
+                                return load();
+                              })
+                              .catch((err: Error) => onNotice(err.message));
+                          }}
+                        >
+                          Until date
+                        </button>
+                      </div>
+                    </details>
                   ) : null}
                   {item.kind === "role" ? (
                     <button

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../lib/api";
-import { pickFolder } from "../lib/folder";
+import { canPickFolder, pickFolder } from "../lib/folder";
 
 export function EmptyPage({ onLoaded }: { onLoaded: () => Promise<void> }) {
   const [path, setPath] = useState("");
@@ -33,17 +33,22 @@ export function EmptyPage({ onLoaded }: { onLoaded: () => Promise<void> }) {
               onChange={(event) => setPath(event.target.value)}
               placeholder="Folder with your v0.7 data"
             />
-            <button
-              className="btn ghost"
-              type="button"
-              onClick={() =>
-                void pickFolder().then((selected) => {
-                  if (selected) setPath(selected);
-                })
-              }
-            >
-              Choose folder
-            </button>
+            {canPickFolder() ? (
+              <button
+                className="btn ghost"
+                type="button"
+                onClick={() =>
+                  void pickFolder()
+                    .then((selected) => {
+                      if (selected) setPath(selected);
+                      setMessage(null);
+                    })
+                    .catch((err: Error) => setMessage(err.message))
+                }
+              >
+                Choose folder
+              </button>
+            ) : null}
           </span>
         </label>
         <button

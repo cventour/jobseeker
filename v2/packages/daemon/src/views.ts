@@ -2,9 +2,62 @@ import type { JobStore } from "./db/store.js";
 import { zonedYmd } from "./dates.js";
 import { loadSettings } from "./settings.js";
 
+function restoreStrippedFollowups(store: JobStore): void {
+  const briefRaw = store.getSetting("lastBrief");
+  if (!briefRaw) return;
+  let brief: {
+    needsYou?: Array<Record<string, unknown>>;
+    comingUp?: Array<{ when?: string; title?: string }>;
+  };
+  try {
+    brief = JSON.parse(briefRaw) as typeof brief;
+  } catch {
+    return;
+  }
+  const needsYou = brief.needsYou ?? [];
+  const present = new Set(
+    needsYou.map((item) => item.relatedId).filter((id): id is string => typeof id === "string"),
+  );
+  let changed = false;
+  for (const task of store.listTasks()) {
+    if (task.type !== "followup") continue;
+    if (task.status !== "open" && task.status !== "snoozed") continue;
+    const approval = store
+      .listApprovals()
+      .find(
+        (row) =>
+          row.status === "pending" &&
+          row.kind === "message" &&
+          (row.related_id === task.related_id || row.related_id === task.id || row.id === task.id),
+      );
+    if (!approval || present.has(approval.id)) continue;
+    const title = task.who ? `Follow up with ${task.who}` : (task.detail ?? "Follow up");
+    needsYou.push({
+      id: `need_${task.id}`,
+      title,
+      detail: task.detail ?? approval.summary ?? title,
+      kind: "followup",
+      priority: "high",
+      actionLabel: "Review Draft",
+      relatedId: approval.id,
+    });
+    const comingUp = brief.comingUp ?? [];
+    if (!comingUp.some((item) => item.title === title)) {
+      comingUp.push({ when: "Today", title });
+      brief.comingUp = comingUp;
+    }
+    present.add(approval.id);
+    changed = true;
+  }
+  if (!changed) return;
+  brief.needsYou = needsYou;
+  store.setSetting("lastBrief", JSON.stringify(brief));
+}
+
 export function todayView(store: JobStore) {
   const settings = loadSettings(store);
   store.wakeDueSnoozes(zonedYmd(settings.timezone));
+  restoreStrippedFollowups(store);
   const briefRaw = store.getSetting("lastBrief");
   const brief = briefRaw ? JSON.parse(briefRaw) : null;
   if (brief?.needsYou) {

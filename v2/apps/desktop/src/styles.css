@@ -303,14 +303,38 @@ h2 span {
 }
 .need-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 8px;
   align-items: center;
-  max-width: 420px;
 }
-.need-actions input[type="date"] {
-  width: 148px;
+.snooze-menu {
+  position: relative;
+}
+.snooze-menu summary {
+  list-style: none;
+  cursor: pointer;
+}
+.snooze-menu summary::-webkit-details-marker {
+  display: none;
+}
+.snooze-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 220px;
+  padding: 10px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.snooze-panel input[type="date"] {
+  width: 100%;
 }
 .later {
   margin-top: 22px;
@@ -577,12 +601,13 @@ textarea {
 }
 .model-row {
   display: grid;
-  grid-template-columns: 120px 160px minmax(140px, 1fr) auto;
+  grid-template-columns: 120px minmax(168px, 200px) minmax(140px, 1fr) auto;
   gap: 8px;
   align-items: center;
 }
 .model-row select {
-  min-width: 180px;
+  min-width: 0;
+  width: 100%;
 }
 .model-row.keys {
   grid-template-columns: 150px 1fr auto;

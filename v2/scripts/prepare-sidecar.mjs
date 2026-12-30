@@ -18,6 +18,27 @@ const exe = process.platform === "win32" ? ".exe" : "";
 const sidecar = path.join(binaries, `jobseeker-daemon-${triple}${exe}`);
 fs.copyFileSync(process.execPath, sidecar);
 fs.chmodSync(sidecar, 0o755);
+if (process.platform === "win32") markWindowsGuiSubsystem(sidecar);
+
+function markWindowsGuiSubsystem(file) {
+  const buf = fs.readFileSync(file);
+  if (buf.length < 64 || buf.toString("ascii", 0, 2) !== "MZ") {
+    throw new Error("Sidecar is not a Windows executable");
+  }
+  const pe = buf.readUInt32LE(0x3c);
+  if (buf.toString("ascii", pe, pe + 4) !== "PE\0\0") {
+    throw new Error("Sidecar is missing a PE header");
+  }
+  const optional = pe + 24;
+  const magic = buf.readUInt16LE(optional);
+  if (magic !== 0x10b && magic !== 0x20b) {
+    throw new Error("Sidecar has an unknown PE optional header");
+  }
+  // IMAGE_SUBSYSTEM_WINDOWS_GUI. A console-subsystem Node copy opens a window
+  // whose close button kills the daemon while the desktop app stays open.
+  buf.writeUInt16LE(2, optional + 68);
+  fs.writeFileSync(file, buf);
+}
 
 await esbuild.build({
   entryPoints: [path.join(root, "packages/daemon/src/cli.ts")],

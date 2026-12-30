@@ -8,7 +8,6 @@ interface SettingsPayload {
     taskModels: Record<string, { provider: string; model: string; tier: string }>;
     providers: Record<string, { enabled: boolean; baseUrl?: string }>;
   };
-  keysPresent: Record<string, boolean>;
   secretsBackend: string;
 }
 
@@ -17,18 +16,34 @@ const PROVIDERS = ["anthropic", "openai", "openai-compatible", "ollama", "lmstud
 export function SettingsPage({ onImported }: { onImported?: () => Promise<void> }) {
   const [data, setData] = useState<SettingsPayload | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
+  const [keysPresent, setKeysPresent] = useState<Record<string, boolean> | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [importPath, setImportPath] = useState("");
+  const [importError, setImportError] = useState<string | null>(null);
   const [manual, setManual] = useState({ company: "", title: "", jobUrl: "" });
+  const desktopPicker = "__TAURI_INTERNALS__" in window;
 
-  const load = async () => setData(await api<SettingsPayload>("/v1/settings"));
+  const loadKeys = async () => {
+    const result = await api<{ keysPresent: Record<string, boolean> }>("/v1/settings/keys");
+    setKeysPresent(result.keysPresent);
+  };
+  const load = async () => {
+    setData(await api<SettingsPayload>("/v1/settings"));
+    void loadKeys().catch((err: Error) => setKeyError(err.message));
+  };
   useEffect(() => {
-    void load();
+    void load().catch((err: Error) => setError(err.message));
   }, []);
 
-  if (!data) return <p className="muted pad">Loading settings…</p>;
+  if (!data) {
+    return error ? (
+      <p className="banner error">{error}</p>
+    ) : (
+      <p className="muted pad">Loading settings…</p>
+    );
+  }
 
   const saveModels = async () => {
     setError(null);
@@ -148,7 +163,13 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
             <strong>{provider}</strong>
             <input
               type="password"
-              placeholder={data.keysPresent[provider] ? "Key stored" : "Paste API key"}
+              placeholder={
+                keysPresent == null
+                  ? "Checking key…"
+                  : keysPresent[provider]
+                    ? "Key stored"
+                    : "Paste API key"
+              }
               value={keys[provider] ?? ""}
               onChange={(e) => setKeys({ ...keys, [provider]: e.target.value })}
             />
@@ -163,7 +184,7 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
                     setKeys({ ...keys, [provider]: "" });
                     setKeyError(null);
                     setSaved("Key stored in the OS keychain.");
-                    return load();
+                    return loadKeys();
                   })
                   .catch((err: Error) => {
                     setSaved(null);
@@ -236,19 +257,23 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
               onChange={(e) => setImportPath(e.target.value)}
               placeholder="Folder with your v0.7 data"
             />
-            <button
-              className="btn ghost"
-              type="button"
-              onClick={() =>
-                void import("../lib/folder").then(({ pickFolder }) =>
-                  pickFolder().then((selected) => {
-                    if (selected) setImportPath(selected);
-                  }),
-                )
-              }
-            >
-              Choose folder
-            </button>
+            {desktopPicker ? (
+              <button
+                className="btn ghost"
+                type="button"
+                onClick={() =>
+                  void import("../lib/folder")
+                    .then(({ pickFolder }) => pickFolder())
+                    .then((selected) => {
+                      if (selected) setImportPath(selected);
+                      setImportError(null);
+                    })
+                    .catch((err: Error) => setImportError(err.message))
+                }
+              >
+                Choose folder
+              </button>
+            ) : null}
           </span>
         </label>
         <button
@@ -259,12 +284,19 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
               body: JSON.stringify({ path: importPath }),
             })
               .then(() => onImported?.())
-              .then(() => setSaved("Imported v0.7 data."))
-              .catch((err: Error) => setSaved(err.message))
+              .then(() => {
+                setImportError(null);
+                setSaved("Imported v0.7 data.");
+              })
+              .catch((err: Error) => {
+                setSaved(null);
+                setImportError(err.message);
+              })
           }
         >
           Import v0.7 folder
         </button>
+        {importError ? <p className="banner error">{importError}</p> : null}
         <div className="model-row">
           <input
             placeholder="Company"
