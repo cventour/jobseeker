@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, establishDevSession, resolveConnection } from "./lib/api";
+import { prefetchSettings } from "./lib/settings-cache";
 import { ApprovalsPage } from "./pages/ApprovalsPage";
 import { EmptyPage } from "./pages/EmptyPage";
 import { PeoplePage } from "./pages/PeoplePage";
@@ -46,6 +47,7 @@ export function App() {
       }
       const status = await api<{ empty: boolean }>("/v1/status");
       const today = await api<{ profile: { display_name: string | null } }>("/v1/today");
+      await prefetchSettings().catch(() => undefined);
       setEmpty(status.empty);
       setName(today.profile.display_name || "");
       setNeedsToken(false);
@@ -179,12 +181,15 @@ export function App() {
         ) : null}
         {ready && route === "people" ? <PeoplePage /> : null}
         {ready && route === "privacy" ? <PrivacyPage /> : null}
-        {ready && route === "settings" ? (
-          <SettingsPage
-            onImported={async () => {
-              await boot();
-            }}
-          />
+        {ready ? (
+          <div hidden={route !== "settings"}>
+            <SettingsPage
+              active={route === "settings"}
+              onImported={async () => {
+                await boot();
+              }}
+            />
+          </div>
         ) : null}
       </main>
     </div>

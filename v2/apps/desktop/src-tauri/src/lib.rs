@@ -362,30 +362,34 @@ fn decode_chunked(input: &str) -> String {
 }
 
 #[tauri::command]
-fn daemon_request(
+async fn daemon_request(
     app: tauri::AppHandle,
     method: String,
     path: String,
     body: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let conn = daemon_connection(app)?;
-    if !matches!(method.as_str(), "GET" | "POST" | "PUT") {
-        return Err("Unsupported method".into());
-    }
-    if !path.starts_with("/v1/") || path.bytes().any(|b| b.is_ascii_control() || b == b' ') {
-        return Err("Only local API paths are allowed".into());
-    }
-    let (status, text) = http_exchange(&conn.token, &method, &path, body.as_deref())?;
-    let value: serde_json::Value =
-        serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({ "error": text }));
-    if status >= 400 {
-        let message = value
-            .get("error")
-            .and_then(|v| v.as_str())
-            .unwrap_or("Request failed");
-        return Err(message.to_string());
-    }
-    Ok(value)
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = daemon_connection(app)?;
+        if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE") {
+            return Err("Unsupported method".into());
+        }
+        if !path.starts_with("/v1/") || path.bytes().any(|b| b.is_ascii_control() || b == b' ') {
+            return Err("Only local API paths are allowed".into());
+        }
+        let (status, text) = http_exchange(&conn.token, &method, &path, body.as_deref())?;
+        let value: serde_json::Value =
+            serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({ "error": text }));
+        if status >= 400 {
+            let message = value
+                .get("error")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Request failed");
+            return Err(message.to_string());
+        }
+        Ok(value)
+    })
+    .await
+    .map_err(|err| format!("daemon request failed: {err}"))?
 }
 
 #[tauri::command]

@@ -1,22 +1,23 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { errorMessage } from "../lib/errors";
-
-interface SettingsPayload {
-  settings: {
-    localOnly: boolean;
-    displayName: string;
-    taskModels: Record<string, { provider: string; model: string; tier: string }>;
-    providers: Record<string, { enabled: boolean; baseUrl?: string; local?: boolean }>;
-    providerRedaction: Record<string, boolean>;
-  };
-  secretsBackend: string;
-}
+import {
+  cachedSettings,
+  prefetchSettings,
+  rememberSettings,
+  type SettingsPayload,
+} from "../lib/settings-cache";
 
 const PROVIDERS = ["anthropic", "openai", "openai-compatible", "ollama", "lmstudio"] as const;
 
-export function SettingsPage({ onImported }: { onImported?: () => Promise<void> }) {
-  const [data, setData] = useState<SettingsPayload | null>(null);
+export function SettingsPage({
+  active = true,
+  onImported,
+}: {
+  active?: boolean;
+  onImported?: () => Promise<void>;
+}) {
+  const [data, setData] = useState<SettingsPayload | null>(() => cachedSettings());
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [keysPresent, setKeysPresent] = useState<Record<string, boolean> | null>(null);
   const [keysFailed, setKeysFailed] = useState(false);
@@ -29,24 +30,37 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
   const desktopPicker = "__TAURI_INTERNALS__" in window;
 
   const loadKeys = async () => {
-    const result = await api<{ keysPresent: Record<string, boolean> }>("/v1/settings/keys");
+    const result = await api<{ keysPresent: Record<string, boolean> }>(
+      "/v1/settings/keys?refresh=1",
+    );
     setKeysPresent(result.keysPresent);
     setKeysFailed(false);
   };
   const load = async () => {
-    setData(await api<SettingsPayload>("/v1/settings"));
-    // Let the settings form paint before the keychain check. Tauri runs daemon
-    // requests on the UI thread, so starting that check immediately delays first paint.
-    window.setTimeout(() => {
-      void loadKeys().catch((err: unknown) => {
-        setKeysFailed(true);
-        setKeyError(errorMessage(err, "Couldn't check key"));
-      });
-    }, 0);
+    const payload = await prefetchSettings();
+    rememberSettings(payload);
+    setData(payload);
   };
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
   }, []);
+  useEffect(() => {
+    if (!active) return;
+    // Paint first. Key presence is refreshed in the background on every open.
+    let inner = 0;
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => {
+        void loadKeys().catch((err: unknown) => {
+          setKeysFailed(true);
+          setKeyError(errorMessage(err, "Couldn't check key"));
+        });
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(outer);
+      window.cancelAnimationFrame(inner);
+    };
+  }, [active]);
 
   if (!data) {
     return error ? (
@@ -279,6 +293,27 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
               }
             >
               Store key
+            </button>
+            <button
+              className="btn ghost"
+              onClick={() =>
+                void api("/v1/settings/keys", {
+                  method: "DELETE",
+                  body: JSON.stringify({ provider }),
+                })
+                  .then(() => {
+                    setKeys({ ...keys, [provider]: "" });
+                    setKeyError(null);
+                    setSaved("Key removed from the OS keychain.");
+                    return loadKeys();
+                  })
+                  .catch((err: unknown) => {
+                    setSaved(null);
+                    setKeyError(errorMessage(err, "Could not remove key"));
+                  })
+              }
+            >
+              Remove key
             </button>
           </div>
         ))}

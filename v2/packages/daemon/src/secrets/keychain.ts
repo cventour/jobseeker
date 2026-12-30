@@ -8,7 +8,7 @@ export interface SecretStore {
   set(account: string, secret: string): Promise<void>;
   delete(account: string): Promise<void>;
   /** Presence only. Implementations must not retain secret values. */
-  present?(accounts: string[]): Promise<Record<string, boolean>>;
+  present?(accounts: string[], options?: { refresh?: boolean }): Promise<Record<string, boolean>>;
   backend: string;
 }
 
@@ -80,7 +80,13 @@ export class OsKeychainStore implements SecretStore {
   readonly backend = "os-keychain";
   private readonly presence = new Map<string, boolean>();
 
-  async present(accounts: string[]): Promise<Record<string, boolean>> {
+  async present(
+    accounts: string[],
+    options?: { refresh?: boolean },
+  ): Promise<Record<string, boolean>> {
+    if (options?.refresh) {
+      for (const account of accounts) this.presence.delete(account);
+    }
     const missing = accounts.filter((account) => !this.presence.has(account));
     if (missing.length > 0) {
       const found = await this.lookupPresence(missing);

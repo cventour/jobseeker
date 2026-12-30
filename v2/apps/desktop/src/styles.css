@@ -610,7 +610,7 @@ textarea {
   width: 100%;
 }
 .model-row.keys {
-  grid-template-columns: 150px 1fr auto;
+  grid-template-columns: 150px 1fr auto auto;
 }
 .banner {
   padding: 12px 14px;

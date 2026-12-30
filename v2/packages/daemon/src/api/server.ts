@@ -474,8 +474,9 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   if (method === "GET" && url.pathname === "/v1/settings/keys") {
     const providers = ["anthropic", "openai", "openai-compatible", "lmstudio"] as const;
     const accounts = providers.map((provider) => providerAccount(provider));
+    const refresh = url.searchParams.get("refresh") === "1";
     const present = runtime.secrets.present
-      ? await runtime.secrets.present(accounts)
+      ? await runtime.secrets.present(accounts, { refresh })
       : Object.fromEntries(
           await Promise.all(
             accounts.map(async (account) => [account, Boolean(await runtime.secrets.get(account))]),
@@ -493,6 +494,11 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     const parsed = ProviderKeySchema.parse(await readBody(req));
     await runtime.secrets.set(providerAccount(parsed.provider), parsed.apiKey);
     return { ok: true, provider: parsed.provider, backend: runtime.secrets.backend };
+  }
+  if (method === "DELETE" && url.pathname === "/v1/settings/keys") {
+    const parsed = ProviderKeySchema.pick({ provider: true }).parse(await readBody(req));
+    await runtime.secrets.delete(providerAccount(parsed.provider));
+    return { ok: true, provider: parsed.provider };
   }
   if (method === "PUT" && url.pathname === "/v1/settings/google-secret") {
     const body = (await readBody(req)) as { clientSecret?: unknown };
