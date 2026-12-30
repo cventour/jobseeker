@@ -157,12 +157,30 @@ fn sidecar_path() -> Option<PathBuf> {
     None
 }
 
-fn daemon_script(app: &tauri::AppHandle) -> Option<PathBuf> {
+fn daemon_script_beside_exe() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("JOBSEEKER_V2_DAEMON_SCRIPT") {
         let path = PathBuf::from(explicit);
         if path.exists() {
             return Some(path);
         }
+    }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    for candidate in [dir.join("daemon.mjs"), dir.join("resources").join("daemon.mjs")] {
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/daemon.mjs");
+    if dev.exists() {
+        return Some(dev);
+    }
+    None
+}
+
+fn daemon_script(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Some(path) = daemon_script_beside_exe() {
+        return Some(path);
     }
     if let Ok(resource) = app.path().resource_dir() {
         let bundled = resource.join("daemon.mjs");
@@ -196,28 +214,13 @@ fn daemon_child_running(app: &tauri::AppHandle) -> bool {
     }
 }
 
-fn spawn_daemon(app: &tauri::AppHandle) {
-    if app
-        .try_state::<DaemonStopping>()
-        .map(|state| state.0.load(Ordering::SeqCst))
-        .unwrap_or(false)
-    {
-        return;
-    }
-    if daemon_child_running(app) {
-        return;
-    }
-    if let Ok(token) = read_token() {
-        if daemon_healthy(&token) {
-            return;
-        }
-    }
-    let Some(sidecar) = sidecar_path() else {
-        return;
-    };
-    let Some(script) = daemon_script(app) else {
-        return;
-    };
+fn early_daemon() -> &'static Mutex<Option<Child>> {
+    static SLOT: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+    SLOT.get_or_init(|| Mutex::new(None))
+}
+
+fn launch_sidecar(script: PathBuf) -> Option<Child> {
+    let sidecar = sidecar_path()?;
     let mut cmd = Command::new(sidecar);
     cmd.arg(script)
         .arg("daemon")
@@ -234,44 +237,150 @@ fn spawn_daemon(app: &tauri::AppHandle) {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    if let Ok(child) = cmd.spawn() {
-        #[cfg(windows)]
-        let mut child = child;
-        #[cfg(windows)]
-        {
-            let mut in_job = false;
-            if let Some(state) = app.try_state::<KillOnCloseJob>() {
-                let mut slot = state.0.lock().unwrap();
-                if let Some(job) = *slot {
-                    in_job = assign_child_to_existing_job(job, &child);
-                    if !in_job {
-                        eprintln!(
-                            "second sidecar could not join the existing job object; stopping it"
-                        );
-                    }
-                } else if let Some(job) = assign_kill_on_close(&child) {
-                    *slot = Some(job);
-                    in_job = true;
-                } else {
-                    eprintln!(
-                        "job object creation failed; sidecar kill-on-close is not guaranteed"
-                    );
+    cmd.spawn().ok()
+}
+
+fn start_daemon_early() {
+    if let Ok(token) = read_token() {
+        if daemon_healthy(&token) {
+            return;
+        }
+    }
+    let Some(script) = daemon_script_beside_exe() else {
+        return;
+    };
+    if let Some(child) = launch_sidecar(script) {
+        *early_daemon().lock().unwrap() = Some(child);
+    }
+    std::thread::spawn(|| {
+        for _ in 0..300 {
+            if let Ok(token) = read_token() {
+                if daemon_healthy(&token) {
+                    write_startup_marker("startup-daemon-ms");
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
+
+fn adopt_early_daemon(app: &tauri::AppHandle) -> bool {
+    let Some(child) = early_daemon().lock().unwrap().take() else {
+        return false;
+    };
+    keep_sidecar(app, child);
+    true
+}
+
+fn keep_sidecar(app: &tauri::AppHandle, child: Child) {
+    #[cfg(windows)]
+    let mut child = child;
+    #[cfg(windows)]
+    {
+        let mut in_job = false;
+        if let Some(state) = app.try_state::<KillOnCloseJob>() {
+            let mut slot = state.0.lock().unwrap();
+            if let Some(job) = *slot {
+                in_job = assign_child_to_existing_job(job, &child);
+                if !in_job {
+                    eprintln!("second sidecar could not join the existing job object; stopping it");
                 }
             } else if let Some(job) = assign_kill_on_close(&child) {
+                *slot = Some(job);
                 in_job = true;
-                let _ = job;
             } else {
-                eprintln!("job object assignment failed; sidecar kill-on-close is not guaranteed");
+                eprintln!("job object creation failed; sidecar kill-on-close is not guaranteed");
             }
-            if !in_job {
-                let _ = child.kill();
-                let _ = child.wait();
-                return;
-            }
+        } else if let Some(job) = assign_kill_on_close(&child) {
+            in_job = true;
+            let _ = job;
+        } else {
+            eprintln!("job object assignment failed; sidecar kill-on-close is not guaranteed");
         }
-        if let Some(state) = app.try_state::<DaemonChild>() {
-            *state.0.lock().unwrap() = Some(child);
+        if !in_job {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
         }
+    }
+    if let Some(state) = app.try_state::<DaemonChild>() {
+        *state.0.lock().unwrap() = Some(child);
+    }
+}
+
+fn spawn_daemon(app: &tauri::AppHandle) {
+    if app
+        .try_state::<DaemonStopping>()
+        .map(|state| state.0.load(Ordering::SeqCst))
+        .unwrap_or(false)
+    {
+        return;
+    }
+    if daemon_child_running(app) {
+        return;
+    }
+    if adopt_early_daemon(app) {
+        return;
+    }
+    if let Ok(token) = read_token() {
+        if daemon_healthy(&token) {
+            return;
+        }
+    }
+    let Some(script) = daemon_script(app) else {
+        return;
+    };
+    if let Some(child) = launch_sidecar(script) {
+        keep_sidecar(app, child);
+    }
+}
+
+#[cfg(windows)]
+fn software_display_only() -> bool {
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
+    };
+    let mut names = Vec::new();
+    for index in 0..8 {
+        let subkey = format!(
+            "SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{index:04}"
+        );
+        let subkey: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+        let value: Vec<u16> = "DriverDesc".encode_utf16().chain(std::iter::once(0)).collect();
+        let mut buffer = [0u16; 256];
+        let mut size = (buffer.len() * 2) as u32;
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                subkey.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        if status != 0 {
+            continue;
+        }
+        let len = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+        names.push(String::from_utf16_lossy(&buffer[..len]).to_ascii_lowercase());
+    }
+    !names.is_empty()
+        && names.iter().all(|name| {
+            name.contains("basic render")
+                || name.contains("basic display")
+                || name.contains("hyper-v")
+                || name.contains("remote display")
+                || name.contains("virtual display")
+        })
+}
+
+fn warm_webview_data_dir() {
+    #[cfg(windows)]
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let _ = fs::create_dir_all(PathBuf::from(local).join("ai.jobseeker.desktop"));
     }
 }
 
@@ -366,6 +475,10 @@ fn stop_daemon(app: &tauri::AppHandle) {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+    if let Some(mut child) = early_daemon().lock().unwrap().take() {
+        let _ = child.kill();
+        let _ = child.wait();
     }
 }
 
@@ -576,11 +689,26 @@ fn mark_ready() -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = process_started();
+    let _ = fs::create_dir_all(home_dir());
+    warm_webview_data_dir();
+    start_daemon_early();
+    let context = tauri::generate_context!();
+    #[cfg(windows)]
+    let mut context = context;
+    #[cfg(windows)]
+    if software_display_only() {
+        if let Some(window) = context.config_mut().app.windows.first_mut() {
+            let mut args = window.additional_browser_args.clone().unwrap_or_default();
+            args.push_str(" --disable-gpu --disable-gpu-compositing");
+            window.additional_browser_args = Some(args);
+        }
+    }
     tauri::Builder::default()
         .manage(DaemonChild(Mutex::new(None)))
         .manage(DaemonStopping(AtomicBool::new(false)))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            write_startup_marker("startup-setup-begin-ms");
             #[cfg(windows)]
             app.manage(KillOnCloseJob(Mutex::new(None)));
             spawn_daemon(app.handle());
@@ -621,7 +749,7 @@ pub fn run() {
             daemon_request,
             mark_ready
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building JobSeeker")
         .run(|app, event| {
             if matches!(event, RunEvent::Exit | RunEvent::ExitRequested { .. }) {

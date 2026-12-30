@@ -31,15 +31,26 @@ const readMarker = (name) => {
   return fs.existsSync(file) ? Number(fs.readFileSync(file, "utf8")) : null;
 };
 const daemonMs = readMarker("startup-daemon-ms");
+const setupBeginMs = readMarker("startup-setup-begin-ms");
 const setupMs = readMarker("startup-setup-ms");
 const webviewMs = readMarker("startup-webview-ms");
 child.kill();
 if (!Number.isFinite(reported)) {
   throw new Error(`Desktop UI did not become ready within 15s (wall ${wallMs} ms)`);
 }
-console.log(JSON.stringify({ wallMs, reportedMs: reported, daemonMs, setupMs, webviewMs, home }));
 console.log(
-  `daemon healthy at ${daemonMs ?? "unknown"} ms; first interactive at ${reported} ms; setup ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms`,
+  JSON.stringify({
+    wallMs,
+    reportedMs: reported,
+    daemonMs,
+    setupBeginMs,
+    setupMs,
+    webviewMs,
+    home,
+  }),
+);
+console.log(
+  `daemon healthy at ${daemonMs ?? "unknown"} ms; setup began at ${setupBeginMs ?? "unknown"} ms; setup finished at ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms; first interactive at ${reported} ms`,
 );
 if (reported > 3000) {
   throw new Error(

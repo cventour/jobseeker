@@ -78,6 +78,10 @@ Sweeps use the browser already installed on the machine: Microsoft Edge on Windo
 
 `jobseeker run` syncs Gmail and Calendar, sweeps LinkedIn Jobs and configured careers pages, scores new roles, writes the morning brief, and queues drafts in Approvals. A failed connector does not stop later steps. Retry one step with `jobseeker run --retry sweep`. Set `dailyRunAt` to `HH:MM` in Settings to schedule the same run.
 
+## Desktop cold start
+
+Windows CI on `8096d29` reached the first interactive screen in 7738 ms. The split was: setup finished at 7386 ms, the web view loaded at 7477 ms, the daemon became healthy at 7695 ms, and Today became interactive at 7738 ms. Tauri creates the WebView2 window before the setup hook, and that hook used to be what started the sidecar. The shell now starts the sidecar before WebView2 creation, creates the WebView2 user-data folder up front, and uses software rendering only when every display adapter is a basic, Hyper-V, remote, or virtual adapter. A machine with a real GPU keeps hardware acceleration. GitHub Windows runners are slower than a desktop; the real-machine number comes from the Windows VM measurement.
+
 ## Desktop memory
 
 The Windows idle target is 300 MB on Today, including the shell, WebView2, and the daemon. The Windows VM measured 229 MB on `381e8e0`. Details are in [MEMORY.md](MEMORY.md).
