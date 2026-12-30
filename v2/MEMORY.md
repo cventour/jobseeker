@@ -12,13 +12,13 @@ Idle memory is the resident set of the desktop shell, its web view processes, an
 
 The r10 Windows VM measurement of `381e8e0` is 229 MB idle on Today. That is under the original **300 MB** target. The earlier 420 MB proposal is withdrawn.
 
-kiosk1 r11 measured `8096d29` at 347 to 375 MB idle on Today. The source change from `0ec6c39` to `8096d29` does not load Playwright at startup and does not add a large in-memory cache. A Linux debug launch of the current shell measured the daemon at 69 MB, with no Playwright mappings. The WebView2 versus daemon split on Windows still needs the kiosk1 rerun. Settings now loads only when that screen is opened.
+kiosk1 r11 measured `8096d29` at 347 to 375 MB idle on Today. kiosk1 r12 measured `9f9e8bc` at 390.9 MB working set after 30 s idle, with WebView2 at 305 MB, then 178 MB at one minute and 134 MB at two minutes. Settings already loads only when that screen is opened.
 
 ## What changed
 
 - Windows WebView2 arguments keep the existing wry defaults and add `--renderer-process-limit=2`, `--disable-background-networking`, and disabled Translate, Media Router, Optimization Hints, and interest-feed suggestions. GPU rasterization stays on.
-- When the window is minimized, the shell sets `MemoryUsageTargetLevel` to Low on `ICoreWebView2_19` and calls `TrySuspend`. Restoring the window resumes the web view and sets the level back to Normal.
-- Today and Settings stay in the first bundle. The other screens load on demand.
+- When the window is unfocused, idle for 8 seconds, or minimized, the shell sets `MemoryUsageTargetLevel` to Low on `ICoreWebView2_19`. `TrySuspend` still runs only while the window is minimized. Focusing the window sets the level back to Normal and resumes the web view.
+- Today stays in the first bundle. Settings and the other screens load on demand. Settings data is fetched 1.5 s after Today is ready.
 
 ## Linux debug build, Today idle
 

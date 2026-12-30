@@ -33,6 +33,7 @@ import {
   applySettingsPatch,
   loadSettings,
   modelMatchesProvider,
+  modelProviderMismatchMessage,
 } from "../settings.js";
 import { GOOGLE_CLIENT_SECRET_ACCOUNT } from "../connectors/connect.js";
 import { reviewCvFit } from "../workflows/cv-fit.js";
@@ -612,7 +613,7 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       for (const choice of Object.values(patch.taskModels)) {
         if (!choice) continue;
         if (!modelMatchesProvider(choice.provider, choice.model)) {
-          throw badRequest(`${choice.model} is not a ${choice.provider} model`);
+          throw badRequest(modelProviderMismatchMessage(choice.provider, choice.model));
         }
       }
     }

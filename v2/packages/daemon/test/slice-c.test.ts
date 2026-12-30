@@ -176,6 +176,8 @@ describe("slice C people and CVs", () => {
         }),
       });
       expect(response.status).toBe(400);
+      const body = (await response.json()) as { error?: string };
+      expect(body.error).toBe("claude-sonnet-4 isn't an OpenAI model. Pick an OpenAI model.");
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve())),

@@ -31,20 +31,35 @@ const readMarker = (name) => {
   return fs.existsSync(file) ? Number(fs.readFileSync(file, "utf8")) : null;
 };
 const entryMs = readMarker("startup-entry-ms");
-const daemonMs = readMarker("startup-daemon-ms");
+const splashMs = readMarker("startup-splash-ms");
+const builderMs = readMarker("startup-builder-ms");
 const setupBeginMs = readMarker("startup-setup-begin-ms");
 const setupMs = readMarker("startup-setup-ms");
 const webviewMs = readMarker("startup-webview-ms");
+const daemonDeadline = Date.now() + 5000;
+while (Date.now() < daemonDeadline && readMarker("startup-daemon-ms") == null) {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+}
+const daemonFirst = readMarker("startup-daemon-ms");
+await new Promise((resolve) => setTimeout(resolve, 1500));
+const daemonLater = readMarker("startup-daemon-ms");
 child.kill();
 if (!Number.isFinite(reported)) {
   throw new Error(`Desktop UI did not become ready within 45s (wall ${wallMs} ms)`);
+}
+if (daemonFirst != null && daemonLater != null && daemonLater !== daemonFirst) {
+  throw new Error(
+    `startup-daemon-ms changed after the first write: ${daemonFirst} then ${daemonLater}`,
+  );
 }
 console.log(
   JSON.stringify({
     wallMs,
     reportedMs: reported,
     entryMs,
-    daemonMs,
+    splashMs,
+    builderMs,
+    daemonMs: daemonFirst,
     setupBeginMs,
     setupMs,
     webviewMs,
@@ -52,7 +67,7 @@ console.log(
   }),
 );
 console.log(
-  `process entry at ${entryMs ?? "unknown"} ms; daemon healthy at ${daemonMs ?? "unknown"} ms; setup began at ${setupBeginMs ?? "unknown"} ms; setup finished at ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms; first interactive at ${reported} ms`,
+  `process entry at ${entryMs ?? "unknown"} ms; splash at ${splashMs ?? "unknown"} ms; builder at ${builderMs ?? "unknown"} ms; daemon healthy at ${daemonFirst ?? "unknown"} ms; setup began at ${setupBeginMs ?? "unknown"} ms; setup finished at ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms; first interactive at ${reported} ms`,
 );
 const runnerBaselineMs = 6836;
 const regressionLimitMs = runnerBaselineMs * 2;

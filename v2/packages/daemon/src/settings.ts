@@ -107,6 +107,25 @@ export function modelMatchesProvider(provider: string, model: string): boolean {
   return true;
 }
 
+const PROVIDER_LABELS: Record<string, string> = {
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  "openai-compatible": "OpenAI-compatible",
+  ollama: "Ollama",
+  lmstudio: "LM Studio",
+  mock: "Mock",
+};
+
+export function providerDisplayName(provider: string): string {
+  return PROVIDER_LABELS[provider] ?? provider;
+}
+
+export function modelProviderMismatchMessage(provider: string, model: string): string {
+  const label = providerDisplayName(provider);
+  const article = /^[aeiou]/i.test(label) ? "an" : "a";
+  return `${model} isn't ${article} ${label} model. Pick ${article} ${label} model.`;
+}
+
 export function applySettingsPatch(store: JobStore, patch: SettingsPatch): AppSettings {
   const current = loadSettings(store);
   const next: AppSettings = {

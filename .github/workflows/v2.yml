@@ -151,3 +151,15 @@ jobs:
           $result = node scripts/measure-startup.mjs --exe $exe
           Write-Host $result
           Write-Host "daemon healthy vs first interactive: $result"
+      - name: Measure idle memory in the first minute
+        shell: pwsh
+        working-directory: v2
+        run: |
+          $exe = @(
+            "$env:LOCALAPPDATA\JobSeeker\jobseeker.exe",
+            "$env:LOCALAPPDATA\Programs\JobSeeker\jobseeker.exe",
+            "C:\Program Files\JobSeeker\jobseeker.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw "Installed jobseeker.exe was not found" }
+          $result = node scripts/measure-memory.mjs --exe $exe
+          Write-Host $result

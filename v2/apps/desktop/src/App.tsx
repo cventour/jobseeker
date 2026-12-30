@@ -73,29 +73,31 @@ export function App() {
       }
       const status = await api<{ empty: boolean; onboardingComplete: boolean }>("/v1/status");
       const today = await api<{ profile: { display_name: string | null } }>("/v1/today");
-      void prefetchSettings()
-        .then((payload) => {
-          const cloud = payload.settings.localOnly
-            ? null
-            : payload.settings.taskModels.cvFit?.provider;
-          const labels: Record<string, string> = {
-            anthropic: "Anthropic",
-            openai: "OpenAI",
-            "openai-compatible": "OpenAI-compatible",
-          };
-          setEdition(
-            cloud && cloud !== "mock" && cloud !== "ollama" && cloud !== "lmstudio"
-              ? `2.0 · Cloud: ${labels[cloud] ?? cloud}`
-              : "2.0 · Local",
-          );
-        })
-        .catch(() => undefined);
       setEmpty(status.empty);
       setOnboarding(!status.onboardingComplete);
       setName(today.profile.display_name || "");
       setNeedsToken(false);
       setReady(true);
       setError(null);
+      window.setTimeout(() => {
+        void prefetchSettings()
+          .then((payload) => {
+            const cloud = payload.settings.localOnly
+              ? null
+              : payload.settings.taskModels.cvFit?.provider;
+            const labels: Record<string, string> = {
+              anthropic: "Anthropic",
+              openai: "OpenAI",
+              "openai-compatible": "OpenAI-compatible",
+            };
+            setEdition(
+              cloud && cloud !== "mock" && cloud !== "ollama" && cloud !== "lmstudio"
+                ? `2.0 · Cloud: ${labels[cloud] ?? cloud}`
+                : "2.0 · Local",
+            );
+          })
+          .catch(() => undefined);
+      }, 1500);
       return true;
     } catch {
       return false;

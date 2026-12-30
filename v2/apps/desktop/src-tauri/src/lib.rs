@@ -1,12 +1,14 @@
 use hmac::{Hmac, Mac};
 use serde::Serialize;
 use sha2::Sha256;
-use std::fs;
+mod splash;
+
+use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -166,7 +168,10 @@ fn daemon_script_beside_exe() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    for candidate in [dir.join("daemon.mjs"), dir.join("resources").join("daemon.mjs")] {
+    for candidate in [
+        dir.join("daemon.mjs"),
+        dir.join("resources").join("daemon.mjs"),
+    ] {
         if candidate.exists() {
             return Some(candidate);
         }
@@ -240,19 +245,27 @@ fn launch_sidecar(script: PathBuf) -> Option<Child> {
     cmd.spawn().ok()
 }
 
+fn early_launch_done() -> &'static AtomicBool {
+    static FLAG: OnceLock<AtomicBool> = OnceLock::new();
+    FLAG.get_or_init(|| AtomicBool::new(false))
+}
+
 fn start_daemon_early() {
-    if let Ok(token) = read_token() {
-        if daemon_healthy(&token) {
-            return;
-        }
-    }
-    let Some(script) = daemon_script_beside_exe() else {
-        return;
-    };
-    if let Some(child) = launch_sidecar(script) {
-        *early_daemon().lock().unwrap() = Some(child);
-    }
+    early_launch_done().store(false, Ordering::SeqCst);
     std::thread::spawn(|| {
+        if let Ok(token) = read_token() {
+            if daemon_healthy(&token) {
+                write_startup_marker("startup-daemon-ms");
+                early_launch_done().store(true, Ordering::SeqCst);
+                return;
+            }
+        }
+        if let Some(script) = daemon_script_beside_exe() {
+            if let Some(child) = launch_sidecar(script) {
+                *early_daemon().lock().unwrap() = Some(child);
+            }
+        }
+        early_launch_done().store(true, Ordering::SeqCst);
         for _ in 0..300 {
             if let Ok(token) = read_token() {
                 if daemon_healthy(&token) {
@@ -323,6 +336,9 @@ fn spawn_daemon(app: &tauri::AppHandle) {
     if adopt_early_daemon(app) {
         return;
     }
+    if !early_launch_done().load(Ordering::SeqCst) {
+        return;
+    }
     if let Ok(token) = read_token() {
         if daemon_healthy(&token) {
             return;
@@ -338,16 +354,17 @@ fn spawn_daemon(app: &tauri::AppHandle) {
 
 #[cfg(windows)]
 fn software_display_only() -> bool {
-    use windows_sys::Win32::System::Registry::{
-        RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
-    };
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
     let mut names = Vec::new();
     for index in 0..8 {
         let subkey = format!(
             "SYSTEM\\CurrentControlSet\\Control\\Class\\{{4d36e968-e325-11ce-bfc1-08002be10318}}\\{index:04}"
         );
         let subkey: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
-        let value: Vec<u16> = "DriverDesc".encode_utf16().chain(std::iter::once(0)).collect();
+        let value: Vec<u16> = "DriverDesc"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         let mut buffer = [0u16; 256];
         let mut size = (buffer.len() * 2) as u32;
         let status = unsafe {
@@ -364,7 +381,10 @@ fn software_display_only() -> bool {
         if status != 0 {
             continue;
         }
-        let len = buffer.iter().position(|unit| *unit == 0).unwrap_or(buffer.len());
+        let len = buffer
+            .iter()
+            .position(|unit| *unit == 0)
+            .unwrap_or(buffer.len());
         names.push(String::from_utf16_lossy(&buffer[..len]).to_ascii_lowercase());
     }
     !names.is_empty()
@@ -384,10 +404,19 @@ fn warm_webview_data_dir() {
     }
 }
 
-fn set_webview_memory(window: &tauri::Window, low: bool) {
+fn idle_generation() -> &'static AtomicU64 {
+    static GEN: OnceLock<AtomicU64> = OnceLock::new();
+    GEN.get_or_init(|| AtomicU64::new(0))
+}
+
+fn bump_idle_generation() -> u64 {
+    idle_generation().fetch_add(1, Ordering::SeqCst) + 1
+}
+
+fn set_webview_memory(app: &tauri::AppHandle, low: bool, suspend: bool) {
     #[cfg(windows)]
     {
-        let Some(webview) = window.app_handle().get_webview_window(window.label()) else {
+        let Some(webview) = app.get_webview_window("main") else {
             return;
         };
         let _ = webview.with_webview(move |platform| {
@@ -405,7 +434,7 @@ fn set_webview_memory(window: &tauri::Window, low: bool) {
                 };
                 let level = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL(if low { 1 } else { 0 });
                 let _ = core19.SetMemoryUsageTargetLevel(level);
-                if low {
+                if suspend {
                     let _ = controller.SetIsVisible(false);
                     let handler = webview2_com::TrySuspendCompletedHandler::create(Box::new(
                         |_result, _suspended| Ok(()),
@@ -420,8 +449,25 @@ fn set_webview_memory(window: &tauri::Window, low: bool) {
     }
     #[cfg(not(windows))]
     {
-        let _ = (window, low);
+        let _ = (app, low, suspend);
     }
+}
+
+fn schedule_idle_memory(app: tauri::AppHandle) {
+    let generation = bump_idle_generation();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(8));
+        if idle_generation().load(Ordering::SeqCst) != generation {
+            return;
+        }
+        let Some(window) = app.get_webview_window("main") else {
+            return;
+        };
+        if window.is_minimized().unwrap_or(false) {
+            return;
+        }
+        set_webview_memory(&app, true, false);
+    });
 }
 
 fn fit_window_to_work_area(app: &tauri::AppHandle) {
@@ -656,20 +702,26 @@ fn process_started() -> Instant {
     *START.get_or_init(Instant::now)
 }
 
-fn write_startup_marker(name: &str) {
+pub(crate) fn write_startup_marker(name: &str) {
     let path = home_dir().join(name);
-    let _ = fs::write(path, process_started().elapsed().as_millis().to_string());
+    let Ok(mut file) = OpenOptions::new().write(true).create_new(true).open(&path) else {
+        return;
+    };
+    let _ = write!(file, "{}", process_started().elapsed().as_millis());
 }
 
 fn reset_startup_markers() {
     let home = home_dir();
     for name in [
         "startup-entry-ms",
+        "startup-splash-ms",
+        "startup-builder-ms",
         "startup-setup-begin-ms",
         "startup-setup-ms",
         "startup-webview-ms",
         "startup-daemon-ms",
         "startup-ready",
+        "startup-launch-id",
     ] {
         let _ = fs::remove_file(home.join(name));
     }
@@ -680,6 +732,16 @@ pub fn mark_process_entry() {
     let _ = fs::create_dir_all(home_dir());
     reset_startup_markers();
     write_startup_marker("startup-entry-ms");
+    let launch_id = format!(
+        "{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    let _ = fs::write(home_dir().join("startup-launch-id"), launch_id);
+    splash::show();
 }
 
 fn watch_daemon_ready(app: tauri::AppHandle) {
@@ -698,10 +760,11 @@ fn watch_daemon_ready(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
-fn mark_ready() -> Result<(), String> {
-    let path = home_dir().join("startup-ready");
-    fs::write(&path, process_started().elapsed().as_millis().to_string())
-        .map_err(|err| err.to_string())
+fn mark_ready(app: tauri::AppHandle) -> Result<(), String> {
+    write_startup_marker("startup-ready");
+    splash::close();
+    schedule_idle_memory(app);
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -724,6 +787,7 @@ pub fn run() {
             window.additional_browser_args = Some(args);
         }
     }
+    write_startup_marker("startup-builder-ms");
     tauri::Builder::default()
         .manage(DaemonChild(Mutex::new(None)))
         .manage(DaemonStopping(AtomicBool::new(false)))
@@ -742,6 +806,7 @@ pub fn run() {
         .on_page_load(|_webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 write_startup_marker("startup-webview-ms");
+                splash::close();
             }
         })
         .on_window_event(|window, event| {
@@ -749,13 +814,15 @@ pub fn run() {
                 static REFIT_AFTER_SHOW: AtomicBool = AtomicBool::new(false);
                 if !REFIT_AFTER_SHOW.swap(true, Ordering::SeqCst) {
                     fit_window_to_work_area(window.app_handle());
+                    splash::close();
                 }
-                set_webview_memory(window, false);
+                set_webview_memory(window.app_handle(), false, false);
+                schedule_idle_memory(window.app_handle().clone());
             }
-            if matches!(event, WindowEvent::Focused(false))
-                && window.is_minimized().unwrap_or(false)
-            {
-                set_webview_memory(window, true);
+            if matches!(event, WindowEvent::Focused(false)) {
+                let minimized = window.is_minimized().unwrap_or(false);
+                bump_idle_generation();
+                set_webview_memory(window.app_handle(), true, minimized);
             }
             if matches!(
                 event,
