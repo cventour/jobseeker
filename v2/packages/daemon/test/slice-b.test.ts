@@ -115,6 +115,8 @@ describe("sweep safety", () => {
           urls: [`${site.base}/careers-partial`],
           policy: { allowPrivateHosts: true },
           paceMs: 0,
+          pageTimeoutMs: 2000,
+          sleep: async () => undefined,
         });
         expect(partial.roles.some((role) => role.title === "Principal Architect")).toBe(true);
         expect(partial.roles.find((role) => role.title === "Principal Architect")?.location).toBe(
@@ -129,6 +131,8 @@ describe("sweep safety", () => {
           urls: [`${site.base}/careers-plain`],
           policy: { allowPrivateHosts: true },
           paceMs: 0,
+          pageTimeoutMs: 2000,
+          sleep: async () => undefined,
         });
         expect(
           plain.roles.some(

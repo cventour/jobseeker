@@ -27,8 +27,15 @@ export interface AdapterResult {
 export interface ReadOptions {
   policy?: HostPolicy;
   paceMs?: number;
+  pageTimeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
   pagesLeft: { count: number };
   allowedHosts: Set<string>;
+}
+
+export interface GotoClock {
+  pageTimeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export interface BoardAdapter {
@@ -64,22 +71,29 @@ async function textOrNull(page: Page, selector: string): Promise<string | null> 
   return text || null;
 }
 
-async function readOnlyGoto(
+export async function readOnlyGoto(
   page: Page,
   url: string,
   paceMs: number | undefined,
+  clock: GotoClock = {},
 ): Promise<Response | null> {
-  await paceHost(new URL(url).hostname, { delayMs: paceMs ?? undefined });
+  await paceHost(new URL(url).hostname, {
+    delayMs: paceMs ?? undefined,
+    sleep: clock.sleep,
+  });
+  const timeout = clock.pageTimeoutMs ?? PAGE_TIMEOUT_MS;
+  const sleep =
+    clock.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const response = await page.goto(url, {
         waitUntil: "domcontentloaded",
-        timeout: PAGE_TIMEOUT_MS,
+        timeout,
       });
       const status = response?.status() ?? 0;
       if (status === 429 || status === 503) {
-        await new Promise((resolve) => setTimeout(resolve, backoffMs(attempt)));
+        await sleep(backoffMs(attempt));
         continue;
       }
       return response;
@@ -181,7 +195,7 @@ export const linkedInJobsAdapter: BoardAdapter = {
     return /linkedin\.com\/jobs/i.test(url) || url.includes("linkedin-jobs");
   },
   async read(page, url, options) {
-    await readOnlyGoto(page, url, options.paceMs);
+    await readOnlyGoto(page, url, options.paceMs, options);
     options.pagesLeft.count -= 1;
     const loginWall = await page.locator("input[name='session_key'], form.login__form").count();
     if (loginWall > 0) {
@@ -224,7 +238,7 @@ export const careersAdapter: BoardAdapter = {
   async read(page, url, options) {
     const roles: SweptRole[] = [];
     const errors: PageError[] = [];
-    await readOnlyGoto(page, url, options.paceMs);
+    await readOnlyGoto(page, url, options.paceMs, options);
     options.pagesLeft.count -= 1;
     const listing = await page.$$eval("a[href]", (links) =>
       links
@@ -243,7 +257,7 @@ export const careersAdapter: BoardAdapter = {
       try {
         const safe = await assertSweepUrl(item.url, url, options.policy);
         options.allowedHosts.add(safe.hostname.toLowerCase());
-        await readOnlyGoto(page, item.url, options.paceMs);
+        await readOnlyGoto(page, item.url, options.paceMs, options);
         options.pagesLeft.count -= 1;
         roles.push(await extractJob(page, item.title, url));
       } catch (error) {

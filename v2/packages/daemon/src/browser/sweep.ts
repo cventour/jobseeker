@@ -107,6 +107,8 @@ export async function sweepBoards(input: {
   urls?: string[];
   policy?: HostPolicy;
   paceMs?: number;
+  pageTimeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
 }): Promise<SweepResult> {
   const urls = input.urls ?? sweepTargets(input.settings);
   if (urls.length === 0) return { stored: 0, skipped: 0, roles: [], errors: [] };
@@ -135,6 +137,8 @@ export async function sweepBoards(input: {
         const found = await adapterFor(url).read(page, url, {
           policy,
           paceMs: input.paceMs,
+          pageTimeoutMs: input.pageTimeoutMs,
+          sleep: input.sleep,
           pagesLeft,
           allowedHosts,
         });
