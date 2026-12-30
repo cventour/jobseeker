@@ -7,6 +7,8 @@ export interface SecretStore {
   get(account: string): Promise<string | null>;
   set(account: string, secret: string): Promise<void>;
   delete(account: string): Promise<void>;
+  /** Presence only. Implementations must not retain secret values. */
+  present?(accounts: string[]): Promise<Record<string, boolean>>;
   backend: string;
 }
 
@@ -21,6 +23,9 @@ export class MemorySecretStore implements SecretStore {
   }
   async delete(account: string): Promise<void> {
     this.data.delete(account);
+  }
+  async present(accounts: string[]): Promise<Record<string, boolean>> {
+    return Object.fromEntries(accounts.map((account) => [account, this.data.has(account)]));
   }
 }
 
@@ -73,6 +78,18 @@ function run(
 
 export class OsKeychainStore implements SecretStore {
   readonly backend = "os-keychain";
+  private readonly presence = new Map<string, boolean>();
+
+  async present(accounts: string[]): Promise<Record<string, boolean>> {
+    const missing = accounts.filter((account) => !this.presence.has(account));
+    if (missing.length > 0) {
+      const found = await this.lookupPresence(missing);
+      for (const account of missing) this.presence.set(account, Boolean(found[account]));
+    }
+    return Object.fromEntries(
+      accounts.map((account) => [account, this.presence.get(account) === true]),
+    );
+  }
 
   async get(account: string): Promise<string | null> {
     const env = await new EnvSecretStore().get(account);
@@ -118,6 +135,7 @@ export class OsKeychainStore implements SecretStore {
       if (!result.ok) {
         throw new Error("Could not store the key in the macOS keychain.");
       }
+      this.presence.set(account, true);
       return;
     }
     if (process.platform === "win32") {
@@ -137,6 +155,7 @@ export class OsKeychainStore implements SecretStore {
       if (!result.ok) {
         throw new Error("Could not store the key in Windows Credential Manager.");
       }
+      this.presence.set(account, true);
       return;
     }
     const result = spawnSync(
@@ -149,9 +168,11 @@ export class OsKeychainStore implements SecretStore {
         "No OS keychain is available. JobSeeker will not write API keys to a plaintext file. Set JOBSEEKER_KEY_<PROVIDER> instead.",
       );
     }
+    this.presence.set(account, true);
   }
 
   async delete(account: string): Promise<void> {
+    this.presence.delete(account);
     if (process.platform === "darwin") {
       await run("security", ["delete-generic-password", "-s", SERVICE, "-a", account]);
     } else if (process.platform === "win32") {
@@ -160,6 +181,78 @@ export class OsKeychainStore implements SecretStore {
       spawnSync("secret-tool", ["clear", "service", SERVICE, "account", account]);
     }
   }
+
+  private async lookupPresence(accounts: string[]): Promise<Record<string, boolean>> {
+    const found: Record<string, boolean> = {};
+    for (const account of accounts) {
+      found[account] = Boolean(await new EnvSecretStore().get(account));
+    }
+    const remaining = accounts.filter((account) => !found[account]);
+    if (remaining.length === 0) return found;
+    if (process.platform === "win32") {
+      const listed = await run("powershell.exe", [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        windowsEnumerateScript(),
+      ]);
+      const targets = new Set(
+        listed.stdout
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+      );
+      for (const account of remaining) {
+        found[account] = targets.has(`${SERVICE}:${account}`);
+      }
+      return found;
+    }
+    for (const account of remaining) {
+      if (process.platform === "darwin") {
+        const result = await run("security", [
+          "find-generic-password",
+          "-s",
+          SERVICE,
+          "-a",
+          account,
+        ]);
+        found[account] = result.ok;
+      } else {
+        const result = await run("secret-tool", ["lookup", "service", SERVICE, "account", account]);
+        found[account] = result.ok && Boolean(result.stdout.trim());
+      }
+    }
+    return found;
+  }
+}
+
+export function windowsEnumerateScript(): string {
+  return `
+    $ErrorActionPreference = 'Stop'
+    Add-Type -Namespace JobSeeker -Name Enum -MemberDefinition @"
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    public static extern bool CredEnumerate(string filter, int flags, out int count, out IntPtr creds);
+    [DllImport("advapi32.dll")] public static extern void CredFree(IntPtr cred);
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    public struct CREDENTIAL {
+      public int Flags; public int Type; public string TargetName; public string Comment;
+      public System.Runtime.InteropServices.ComTypes.FILETIME LastWritten;
+      public int CredentialBlobSize; public IntPtr CredentialBlob; public int Persist;
+      public int AttributeCount; public IntPtr Attributes; public string TargetAlias; public string UserName;
+    }
+"@
+    $count = 0
+    $ptr = [IntPtr]::Zero
+    if (-not [JobSeeker.Enum]::CredEnumerate('${SERVICE}*', 0, [ref]$count, [ref]$ptr)) { exit 0 }
+    $offset = 0
+    for ($i = 0; $i -lt $count; $i++) {
+      $credPtr = [Runtime.InteropServices.Marshal]::ReadIntPtr($ptr, $offset)
+      $cred = [Runtime.InteropServices.Marshal]::PtrToStructure($credPtr, [type][JobSeeker.Enum+CREDENTIAL])
+      [Console]::Out.WriteLine($cred.TargetName)
+      $offset += [IntPtr]::Size
+    }
+    [JobSeeker.Enum]::CredFree($ptr)
+  `;
 }
 
 function windowsReadScript(account: string): string {

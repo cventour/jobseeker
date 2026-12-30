@@ -78,7 +78,7 @@ describe("round 5 API validation", () => {
       expect(keys.status).toBe(200);
       const keyBody = (await keys.json()) as { keysPresent: Record<string, boolean> };
       expect(keyBody.keysPresent.anthropic).toBe(false);
-      expect(reads).toBeGreaterThan(0);
+      expect(reads).toBe(0);
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve())),
