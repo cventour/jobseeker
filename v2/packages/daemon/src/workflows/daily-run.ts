@@ -6,9 +6,9 @@ import { CalendarConnector } from "../connectors/calendar.js";
 import { GmailConnector } from "../connectors/gmail.js";
 import type { SecretStore } from "../secrets/keychain.js";
 import path from "node:path";
-import { sweepBoards } from "../browser/sweep.js";
 import { withRunLock } from "./run-lock.js";
 import type { ProviderRegistry } from "../providers/registry.js";
+import type { SweepResult } from "../browser/sweep.js";
 import {
   namesFromStore,
   needsRedactionPreview,
@@ -43,7 +43,11 @@ export interface DailyRunDeps {
   registry: ProviderRegistry;
   profileDir: string;
   fetchImpl?: typeof fetch;
-  sweep?: typeof sweepBoards;
+  sweep?: (input: {
+    store: JobStore;
+    settings: AppSettings;
+    profileDir: string;
+  }) => Promise<SweepResult>;
 }
 
 function step(
@@ -169,8 +173,8 @@ export async function runDailyStep(deps: DailyRunDeps, id: DailyStepId): Promise
     );
   }
   if (id === "sweep") {
-    return timed(id, () =>
-      (deps.sweep ?? sweepBoards)({
+    return timed(id, async () =>
+      (deps.sweep ?? (await import("../browser/sweep.js")).sweepBoards)({
         store: deps.store,
         settings,
         profileDir: deps.profileDir,

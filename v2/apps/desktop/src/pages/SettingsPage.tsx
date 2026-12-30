@@ -27,6 +27,7 @@ export function SettingsPage({
   const [importPath, setImportPath] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
   const [manual, setManual] = useState({ company: "", title: "", jobUrl: "" });
+  const [browserDetail, setBrowserDetail] = useState<string | null>(null);
   const desktopPicker = "__TAURI_INTERNALS__" in window;
 
   const loadKeys = async () => {
@@ -44,6 +45,12 @@ export function SettingsPage({
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
   }, []);
+  useEffect(() => {
+    if (!active) return;
+    void api<{ available: boolean; detail: string }>("/v1/browser")
+      .then((status) => setBrowserDetail(status.available ? null : status.detail))
+      .catch(() => setBrowserDetail(null));
+  }, [active]);
   useEffect(() => {
     if (!active) return;
     // Paint first. Key presence is refreshed in the background on every open.
@@ -98,6 +105,8 @@ export function SettingsPage({
           <p>Choose providers, keep keys in the OS keychain, and see where each task sends text.</p>
         </div>
       </header>
+
+      {browserDetail ? <p className="banner error">{browserDetail}</p> : null}
 
       <section className="card stack">
         <label className="toggle">

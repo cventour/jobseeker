@@ -229,6 +229,10 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   const parts = url.pathname.split("/").filter(Boolean);
 
   if (method === "GET" && url.pathname === "/v1/health") return { ok: true, edition: "community" };
+  if (method === "GET" && url.pathname === "/v1/browser") {
+    const { systemBrowser } = await import("../browser/sweep.js");
+    return systemBrowser();
+  }
   if (method === "GET" && url.pathname === "/v1/status") {
     return {
       ok: true,

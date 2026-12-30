@@ -52,6 +52,14 @@ jobs:
           listing=$(dpkg-deb -c "$deb")
           echo "$listing" | grep -F 'jobseeker-daemon'
           echo "$listing" | grep -F 'daemon.mjs'
+          echo "$listing" | grep -F 'node_modules/playwright'
+      - name: Smoke the packaged daemon
+        working-directory: v2
+        run: |
+          triple=$(rustc --print host-tuple)
+          node scripts/smoke-packaged-daemon.mjs \
+            --sidecar "apps/desktop/src-tauri/binaries/jobseeker-daemon-${triple}" \
+            --daemon apps/desktop/src-tauri/resources/daemon.mjs
 
   macos:
     # macos-15 is used because macos-26 was cancelled for hosted-runner capacity on 44fd677.
@@ -78,6 +86,13 @@ jobs:
         run: npm run tauri build -- --debug --no-bundle
         env:
           CI: true
+      - name: Smoke the packaged daemon
+        working-directory: v2
+        run: |
+          triple=$(rustc --print host-tuple)
+          node scripts/smoke-packaged-daemon.mjs \
+            --sidecar "apps/desktop/src-tauri/binaries/jobseeker-daemon-${triple}" \
+            --daemon apps/desktop/src-tauri/resources/daemon.mjs
 
   windows:
     runs-on: windows-latest
@@ -115,3 +130,11 @@ jobs:
           name: jobseeker-windows-installer
           path: v2/apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      - name: Install NSIS package and smoke the packaged daemon
+        shell: pwsh
+        working-directory: v2
+        run: |
+          $installer = Get-ChildItem "apps/desktop/src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer was not built" }
+          Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait
+          node scripts/smoke-packaged-daemon.mjs --installed

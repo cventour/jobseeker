@@ -55,11 +55,28 @@ await esbuild.build({
     "node:crypto",
     "node:child_process",
     "node:url",
+    "node:dns",
+    "node:net",
+    "node:dns/promises",
+    "playwright",
+    "playwright-core",
   ],
   banner: {
     js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);",
   },
 });
+
+function copyPackage(name) {
+  const source = path.dirname(require.resolve(`${name}/package.json`));
+  const destination = path.join(resources, "node_modules", name);
+  fs.rmSync(destination, { recursive: true, force: true });
+  fs.cpSync(source, destination, { recursive: true });
+}
+
+// Playwright stays outside the daemon bundle. Bundling it evaluates __dirname
+// during startup and crashes the packaged daemon before it can listen.
+copyPackage("playwright");
+copyPackage("playwright-core");
 
 console.log(`sidecar ${sidecar}`);
 console.log(`daemon bundle ${path.join(resources, "daemon.mjs")}`);

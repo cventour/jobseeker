@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { chromium, type BrowserContext } from "playwright";
+import type { BrowserContext } from "playwright";
 import { normalizeId } from "@jobseeker/core";
 import type { JobStore } from "../db/store.js";
 import type { AppSettings } from "../settings.js";
@@ -14,25 +14,76 @@ export interface SweepResult {
   errors: PageError[];
 }
 
-function chromePath(): string | undefined {
-  const candidates = [
-    process.env.JOBSEEKER_CHROME,
+export const BROWSER_INSTALL_MESSAGE =
+  "Install a browser for job-board sweeps. JobSeeker uses Microsoft Edge on Windows and Google Chrome on macOS and Linux. It does not download Chromium.";
+
+function existing(paths: string[]): string | undefined {
+  return paths.find((candidate) => candidate && fs.existsSync(candidate));
+}
+
+export function systemBrowser(): {
+  channel: "msedge" | "chrome";
+  available: boolean;
+  executablePath?: string;
+  detail: string;
+} {
+  if (process.env.JOBSEEKER_CHROME && fs.existsSync(process.env.JOBSEEKER_CHROME)) {
+    return {
+      channel: process.platform === "win32" ? "msedge" : "chrome",
+      available: true,
+      executablePath: process.env.JOBSEEKER_CHROME,
+      detail: "Using the browser path from JOBSEEKER_CHROME.",
+    };
+  }
+  if (process.platform === "win32") {
+    const edge = existing([
+      "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+      "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+    ]);
+    return {
+      channel: "msedge",
+      available: Boolean(edge),
+      executablePath: edge,
+      detail: edge ? "Microsoft Edge is available." : BROWSER_INSTALL_MESSAGE,
+    };
+  }
+  if (process.platform === "darwin") {
+    const chrome = existing(["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]);
+    return {
+      channel: "chrome",
+      available: Boolean(chrome),
+      executablePath: chrome,
+      detail: chrome ? "Google Chrome is available." : BROWSER_INSTALL_MESSAGE,
+    };
+  }
+  const chrome = existing([
     "/usr/bin/google-chrome",
     "/usr/bin/google-chrome-stable",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  ].filter((value): value is string => Boolean(value));
-  return candidates.find((candidate) => fs.existsSync(candidate));
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+  ]);
+  return {
+    channel: "chrome",
+    available: Boolean(chrome),
+    executablePath: chrome,
+    detail: chrome ? "Google Chrome is available." : BROWSER_INSTALL_MESSAGE,
+  };
 }
 
 export async function openBrowserProfile(
   profileDir: string,
   headed: boolean,
 ): Promise<BrowserContext> {
+  const browser = systemBrowser();
+  if (!browser.available) throw new Error(BROWSER_INSTALL_MESSAGE);
   fs.mkdirSync(profileDir, { recursive: true, mode: 0o700 });
-  const executablePath = chromePath();
+  // Loaded only when a sweep or sign-in window starts. A Playwright load failure
+  // must not stop the daemon.
+  const { chromium } = await import("playwright");
   return chromium.launchPersistentContext(profileDir, {
     headless: !headed,
-    executablePath,
+    channel: browser.executablePath ? undefined : browser.channel,
+    executablePath: browser.executablePath,
     acceptDownloads: false,
     args: ["--disable-dev-shm-usage"],
   });

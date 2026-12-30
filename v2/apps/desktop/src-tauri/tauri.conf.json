@@ -40,6 +40,6 @@
       "timestampUrl": ""
     },
     "externalBin": ["binaries/jobseeker-daemon"],
-    "resources": ["resources/daemon.mjs"]
+    "resources": ["resources/daemon.mjs", "resources/node_modules"]
   }
 }

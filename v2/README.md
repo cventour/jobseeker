@@ -74,6 +74,8 @@ Data stays on this device except calls to the AI provider you choose, and those 
 
 Job boards are read through a Playwright persistent profile in `~/.jobseeker-v2/browser-profile`. Sign in yourself with `jobseeker browser`. Sweeps only read pages. They never click Apply or submit a form.
 
+Sweeps use the browser already installed on the machine: Microsoft Edge on Windows, and Google Chrome on macOS and Linux. JobSeeker does not download Chromium. If that browser is missing, Settings shows **Install a browser for job-board sweeps**, and the rest of the app still starts. Playwright is loaded only when a sweep or the sign-in window starts, so a browser problem cannot stop the daemon.
+
 `jobseeker run` syncs Gmail and Calendar, sweeps LinkedIn Jobs and configured careers pages, scores new roles, writes the morning brief, and queues drafts in Approvals. A failed connector does not stop later steps. Retry one step with `jobseeker run --retry sweep`. Set `dailyRunAt` to `HH:MM` in Settings to schedule the same run.
 
 ## Tests

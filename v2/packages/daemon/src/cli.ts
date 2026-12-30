@@ -8,7 +8,6 @@ import { roleView, todayView } from "./views.js";
 import { reviewCvFit } from "./workflows/cv-fit.js";
 import { runMorningBrief } from "./workflows/morning-brief.js";
 import { retryDailyStep, runDaily, type DailyStepId } from "./workflows/daily-run.js";
-import { openBrowserProfile } from "./browser/sweep.js";
 import { loadSettings } from "./settings.js";
 import { logLine } from "./log.js";
 import { daemonJson, findRunningDaemon } from "./daemon-client.js";
@@ -229,6 +228,7 @@ async function main(): Promise<void> {
     }
     if (cmd === "browser") {
       const { appPaths, resolveHome } = await import("./paths.js");
+      const { openBrowserProfile } = await import("./browser/sweep.js");
       const context = await openBrowserProfile(appPaths(resolveHome(home)).browserProfileDir, true);
       console.log("Sign in to job boards in this browser window, then close it.");
       await new Promise<void>((resolve) => context.on("close", () => resolve()));
