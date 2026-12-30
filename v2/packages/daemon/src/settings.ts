@@ -29,7 +29,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   keepUnreadChatsUnread: true,
   ignorePrivateConversations: true,
   timezone: "Asia/Dubai",
-  displayName: "Alex Carter",
+  displayName: "",
   taskModels: {
     cvFit: { provider: "mock", model: "mock-strong", tier: "strong" },
     morningBrief: { provider: "mock", model: "mock-fast", tier: "fast" },

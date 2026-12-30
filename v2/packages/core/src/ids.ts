@@ -44,11 +44,25 @@ export function isHttpUrl(value: string): boolean {
   }
 }
 
+export function isExactHttpsHost(value: string, hostname: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === hostname;
+  } catch {
+    return false;
+  }
+}
+
 export function isLoopbackHttpUrl(value: string): boolean {
   try {
     const url = new URL(value);
     if (url.protocol !== "http:" && url.protocol !== "https:") return false;
-    return url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1";
+    return (
+      url.hostname === "127.0.0.1" ||
+      url.hostname === "localhost" ||
+      url.hostname === "::1" ||
+      url.hostname === "[::1]"
+    );
   } catch {
     return false;
   }

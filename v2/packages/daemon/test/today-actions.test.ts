@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { createApiServer } from "../src/api/server.js";
+import { seedSample } from "../src/seed/sample.js";
+import { todayView } from "../src/views.js";
+import { tempRuntime } from "./helpers.js";
+
+async function listen(server: ReturnType<typeof createApiServer>): Promise<number> {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("no port");
+  return address.port;
+}
+
+describe("Today actions", () => {
+  it("snoozes the follow-up linked through the approval and drops it from the brief", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    const server = createApiServer(runtime);
+    const port = await listen(server);
+    try {
+      seedSample(runtime.store);
+      const response = await fetch(`http://127.0.0.1:${port}/v1/tasks/appr_aegis/snooze`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${runtime.token}` },
+      });
+      expect(response.status).toBe(200);
+      expect(runtime.store.getTask("task_followup_aegis")?.status).toBe("snoozed");
+      const today = todayView(runtime.store);
+      expect(today.brief.needsYou.some((item: { id: string }) => item.id === "need_followup")).toBe(
+        false,
+      );
+      expect(
+        today.brief.comingUp.some(
+          (item: { title: string }) => item.title === "Follow up with Aegis Networks",
+        ),
+      ).toBe(false);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+      cleanup();
+    }
+  });
+
+  it("passes a role and removes it from Needs You Today", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    const server = createApiServer(runtime);
+    const port = await listen(server);
+    try {
+      seedSample(runtime.store);
+      const response = await fetch(`http://127.0.0.1:${port}/v1/roles/role_northwind_psa/pass`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${runtime.token}` },
+      });
+      expect(response.status).toBe(200);
+      expect(runtime.store.getRole("role_northwind_psa")?.status).toBe("dismissed");
+      const today = todayView(runtime.store);
+      expect(today.brief.needsYou.some((item: { id: string }) => item.id === "need_role")).toBe(
+        false,
+      );
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+      cleanup();
+    }
+  });
+});

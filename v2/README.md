@@ -46,6 +46,8 @@ Then open `http://127.0.0.1:47821` and paste the token from:
 
 Do not put the token in the URL.
 
+The CLI uses the running daemon when it is up, and opens the local database only when the daemon is down.
+
 CLI examples:
 
 ```bash

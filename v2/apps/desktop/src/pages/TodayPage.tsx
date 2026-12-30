@@ -127,7 +127,10 @@ export function TodayPage({
       <div className="today-grid">
         <section>
           <h2>
-            Needs You Today <span>{data.brief.needsYou.length} items</span>
+            Needs You Today{" "}
+            <span>
+              {data.brief.needsYou.length} {data.brief.needsYou.length === 1 ? "item" : "items"}
+            </span>
           </h2>
           {data.brief.needsYou.map((item) => {
             const role = data.roles.find((entry) => entry.id === item.relatedId);
@@ -167,7 +170,7 @@ export function TodayPage({
                             onNotice("Follow-up snoozed.");
                             return load();
                           })
-                          .catch(() => onNotice("No matching task to snooze."))
+                          .catch((err: Error) => onNotice(err.message))
                       }
                     >
                       Snooze

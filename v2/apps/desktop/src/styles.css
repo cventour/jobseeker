@@ -531,6 +531,8 @@ textarea {
   padding: 12px 14px;
   border-radius: 12px;
   margin-bottom: 16px;
+  background: #e8f0fe;
+  color: #1d4ed8;
 }
 .banner.error {
   background: #fef2f2;

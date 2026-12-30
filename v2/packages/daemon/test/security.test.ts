@@ -146,6 +146,22 @@ describe("mirror path safety", () => {
 });
 
 describe("local-only enforcement", () => {
+  it("rejects a look-alike Anthropic host", async () => {
+    const secrets = new MemorySecretStore();
+    await secrets.set("provider:anthropic", "test-key");
+    const registry = new ProviderRegistry(
+      () => ({
+        ...DEFAULT_SETTINGS,
+        providers: {
+          ...DEFAULT_SETTINGS.providers,
+          anthropic: { enabled: true, baseUrl: "https://api.anthropic.com.evil.example" },
+        },
+      }),
+      secrets,
+    );
+    await expect(registry.create("anthropic")).rejects.toThrow(/api\.anthropic\.com/);
+  });
+
   it("refuses a remote Ollama URL in local-only mode", async () => {
     const registry = new ProviderRegistry(
       () => ({
@@ -159,6 +175,44 @@ describe("local-only enforcement", () => {
       new MemorySecretStore(),
     );
     await expect(registry.create("ollama")).rejects.toThrow(/loopback/);
+  });
+});
+
+describe("keychain errors", () => {
+  it("returns the keychain explanation instead of a generic 500", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    runtime.secrets = {
+      backend: "os-keychain",
+      get: async () => null,
+      set: async () => {
+        throw new Error(
+          "No OS keychain is available. JobSeeker will not write API keys to a plaintext file. Set JOBSEEKER_KEY_<PROVIDER> instead.",
+        );
+      },
+      delete: async () => undefined,
+    };
+    const server = createApiServer(runtime);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/v1/settings/keys`, {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${runtime.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ provider: "anthropic", apiKey: "sk-test" }),
+      });
+      const body = (await response.json()) as { error?: string };
+      expect(response.status).toBe(503);
+      expect(body.error).toMatch(/No OS keychain is available/);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+      cleanup();
+    }
   });
 });
 

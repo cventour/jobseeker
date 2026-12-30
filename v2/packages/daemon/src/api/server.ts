@@ -86,6 +86,24 @@ function corsHeaders(req: http.IncomingMessage): Record<string, string> {
   };
 }
 
+function dropBriefItem(store: Runtime["store"], relatedId: string): void {
+  const raw = store.getSetting("lastBrief");
+  if (!raw) return;
+  try {
+    const brief = JSON.parse(raw) as {
+      needsYou?: Array<{ relatedId?: string; title?: string }>;
+      comingUp?: Array<{ title?: string }>;
+    };
+    const removed = (brief.needsYou ?? []).filter((item) => item.relatedId === relatedId);
+    const removedTitles = new Set(removed.map((item) => item.title).filter(Boolean));
+    brief.needsYou = (brief.needsYou ?? []).filter((item) => item.relatedId !== relatedId);
+    brief.comingUp = (brief.comingUp ?? []).filter((item) => !removedTitles.has(item.title));
+    store.setSetting("lastBrief", JSON.stringify(brief));
+  } catch {
+    // A corrupt brief is left alone; the next run replaces it.
+  }
+}
+
 function publicError(error: unknown): { status: number; message: string } {
   if (error instanceof HttpError) return { status: error.status, message: error.message };
   if (error instanceof ZodError) {
@@ -93,11 +111,15 @@ function publicError(error: unknown): { status: number; message: string } {
   }
   if (error instanceof Error) {
     if (
-      /Invalid |not found|required|must |only |disabled|Local-only|empty database|http or https/i.test(
+      /Invalid |not found|required|must |only |disabled|Local-only|empty database|http or https|keychain|Credential Manager|plaintext|JOBSEEKER_KEY/i.test(
         error.message,
       )
     ) {
-      const status = /not found/i.test(error.message) ? 404 : 400;
+      const status = /not found/i.test(error.message)
+        ? 404
+        : /keychain|Credential Manager|plaintext|JOBSEEKER_KEY/i.test(error.message)
+          ? 503
+          : 400;
       return { status, message: error.message };
     }
   }
@@ -211,7 +233,9 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   if (method === "POST" && parts[1] === "roles" && parts[2] && parts[3] === "pass") {
     const role = store.getRole(assertSafeId(parts[2]));
     if (!role) throw notFound("Role not found");
-    return store.upsertRole({ ...role, status: "dismissed" });
+    const updated = store.upsertRole({ ...role, status: "dismissed" });
+    dropBriefItem(store, role.id);
+    return updated;
   }
   if (method === "POST" && parts[1] === "roles" && parts[2] && parts[3] === "review") {
     return reviewCvFit(store, registry, loadSettings(store), assertSafeId(parts[2]));
@@ -261,11 +285,20 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   }
   if (method === "POST" && parts[1] === "tasks" && parts[2] && parts[3] === "snooze") {
     const id = assertSafeId(parts[2]);
+    const approval = store.getApproval(id);
+    const linked = approval?.related_id ?? id;
     const task =
       store.getTask(id) ??
-      store.listTasks().find((row) => row.related_id === id && row.status === "open");
+      store.getTask(linked) ??
+      store
+        .listTasks()
+        .find(
+          (row) => (row.related_id === id || row.related_id === linked) && row.status === "open",
+        );
     if (!task) throw notFound("Task not found");
-    return store.upsertTask({ ...task, status: "snoozed" });
+    const updated = store.upsertTask({ ...task, status: "snoozed" });
+    dropBriefItem(store, id);
+    return updated;
   }
   if (method === "GET" && url.pathname === "/v1/pipeline") return store.listApplications();
   if (method === "GET" && url.pathname === "/v1/people") return store.listContacts();

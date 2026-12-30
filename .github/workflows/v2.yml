@@ -38,6 +38,17 @@ jobs:
         run: npm run tauri build -- --debug --no-bundle
         env:
           CI: true
+      - name: Build bundled Tauri package
+        working-directory: v2/apps/desktop
+        run: npm run tauri build -- --debug --bundles deb
+        env:
+          CI: true
+      - name: Verify sidecar inside the deb bundle
+        working-directory: v2/apps/desktop
+        run: |
+          deb=$(find src-tauri/target/debug/bundle/deb -name '*.deb' | head -1)
+          test -n "$deb"
+          dpkg-deb -c "$deb" | grep -E 'jobseeker-daemon|daemon\.mjs'
 
   desktop:
     strategy:

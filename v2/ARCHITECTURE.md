@@ -35,6 +35,7 @@ CLI (jobseeker) ------------------------------------>  same daemon / same store
 - The token lives in `~/.jobseeker-v2/daemon.token` with mode `0600` where the OS honours it.
 - API keys go to the OS keychain. If the keychain is unavailable, storing a key fails. Environment variables `JOBSEEKER_KEY_<PROVIDER>` may be read. Keys are never written to a plaintext fallback file.
 - The desktop app starts a bundled Node sidecar and stops it on exit. The daemon-served browser UI is development-only and off by default.
+- The CLI talks to the running daemon when `connection.json` answers `/v1/health`. If the daemon is down, the CLI opens the local SQLite store directly.
 
 ## Storage
 

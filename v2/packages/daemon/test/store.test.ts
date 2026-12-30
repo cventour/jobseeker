@@ -18,6 +18,7 @@ describe("store", () => {
       const hits = runtime.store.search("Zero Trust");
       expect(hits.some((hit) => hit.entity_id === "role_psa")).toBe(true);
       expect(runtime.store.getRole("role_psa")?.title).toBe("Principal Security Architect");
+      expect(runtime.store.getProfile().display_name).toBeNull();
     } finally {
       cleanup();
     }

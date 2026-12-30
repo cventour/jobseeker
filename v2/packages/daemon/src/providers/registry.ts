@@ -1,4 +1,9 @@
-import { isLoopbackHttpUrl, type ProviderId, type TaskKind } from "@jobseeker/core";
+import {
+  isExactHttpsHost,
+  isLoopbackHttpUrl,
+  type ProviderId,
+  type TaskKind,
+} from "@jobseeker/core";
 import type { AppSettings } from "../settings.js";
 import type { SecretStore } from "../secrets/keychain.js";
 import { providerAccount } from "../secrets/keychain.js";
@@ -49,7 +54,7 @@ export class ProviderRegistry {
     if (id === "anthropic") {
       if (!key) throw new Error("Anthropic API key is not set");
       const baseUrl = settings.providers.anthropic.baseUrl ?? "https://api.anthropic.com";
-      if (!baseUrl.startsWith("https://api.anthropic.com")) {
+      if (!isExactHttpsHost(baseUrl, "api.anthropic.com")) {
         throw new Error("Anthropic base URL must be https://api.anthropic.com");
       }
       return new AnthropicProvider(key, baseUrl);
@@ -57,7 +62,7 @@ export class ProviderRegistry {
     if (id === "openai") {
       if (!key) throw new Error("OpenAI API key is not set");
       const baseUrl = settings.providers.openai.baseUrl ?? "https://api.openai.com/v1";
-      if (!baseUrl.startsWith("https://api.openai.com/")) {
+      if (!isExactHttpsHost(baseUrl, "api.openai.com")) {
         throw new Error("OpenAI base URL must be https://api.openai.com");
       }
       return new OpenAiProvider(key, baseUrl);

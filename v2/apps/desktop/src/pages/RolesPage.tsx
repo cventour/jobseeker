@@ -209,11 +209,17 @@ export function RolesPage({
             <section className="card cv-row">
               <div>
                 <span className="muted small">Recommended CV</span>
-                <strong className="cv-name">{fit?.recommendedCv ?? cvName}</strong>
-                <p>
-                  {fit?.recommendedCvReason ??
-                    "Best match for this role's architecture and cloud requirements."}
-                </p>
+                {fit ? (
+                  <>
+                    <strong className="cv-name">{fit.recommendedCv}</strong>
+                    <p>{fit.recommendedCvReason}</p>
+                  </>
+                ) : (
+                  <>
+                    <strong className="cv-name">Review pending</strong>
+                    <p>Run a CV fit review to see which CV to use for this role.</p>
+                  </>
+                )}
               </div>
               <button
                 className="btn ghost"

@@ -563,7 +563,7 @@ export class JobStore {
     if (row) return row;
     this.sql.run(
       "INSERT INTO profile(id, display_name, cv_text, cv_filename, criteria_json) VALUES (1, ?, ?, ?, ?)",
-      ["Alex Carter", "", "Security Architecture CV.pdf", "{}"],
+      [null, "", null, "{}"],
     );
     return this.sql.get<ProfileRow>("SELECT * FROM profile WHERE id = 1")!;
   }

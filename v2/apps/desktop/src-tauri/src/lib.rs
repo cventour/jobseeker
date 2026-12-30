@@ -57,7 +57,10 @@ fn daemon_healthy(token: &str) -> bool {
     let text = String::from_utf8_lossy(&buf);
     let ok = text.starts_with("HTTP/1.1 200") || text.contains(" 200 ");
     if !ok {
-        eprintln!("daemon health unexpected response: {}", text.lines().next().unwrap_or("empty"));
+        eprintln!(
+            "daemon health unexpected response: {}",
+            text.lines().next().unwrap_or("empty")
+        );
     }
     ok
 }
@@ -139,7 +142,12 @@ fn stop_daemon(app: &tauri::AppHandle) {
     }
 }
 
-fn http_exchange(token: &str, method: &str, path: &str, body: Option<&str>) -> Result<(u16, String), String> {
+fn http_exchange(
+    token: &str,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Result<(u16, String), String> {
     let mut stream = TcpStream::connect_timeout(
         &"127.0.0.1:47821".parse().unwrap(),
         Duration::from_millis(800),
@@ -168,7 +176,10 @@ fn http_exchange(token: &str, method: &str, path: &str, body: Option<&str>) -> R
         .and_then(|line| line.split_whitespace().nth(1))
         .and_then(|code| code.parse::<u16>().ok())
         .unwrap_or(500);
-    let body = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+    let body = if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
         decode_chunked(rest)
     } else {
         rest.to_string()
@@ -202,7 +213,10 @@ fn daemon_request(
     body: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let conn = daemon_connection(app)?;
-    if !path.starts_with("/v1/") {
+    if !matches!(method.as_str(), "GET" | "POST" | "PUT") {
+        return Err("Unsupported method".into());
+    }
+    if !path.starts_with("/v1/") || path.bytes().any(|b| b.is_ascii_control() || b == b' ') {
         return Err("Only local API paths are allowed".into());
     }
     let (status, text) = http_exchange(&conn.token, &method, &path, body.as_deref())?;

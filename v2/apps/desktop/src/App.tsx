@@ -25,7 +25,7 @@ export function App() {
   const [route, setRoute] = useState<Route>("today");
   const [roleId, setRoleId] = useState<string | null>(null);
   const [approvalId, setApprovalId] = useState<string | null>(null);
-  const [name, setName] = useState("Job seeker");
+  const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [empty, setEmpty] = useState(false);
@@ -46,7 +46,7 @@ export function App() {
       const status = await api<{ empty: boolean }>("/v1/status");
       const today = await api<{ profile: { display_name: string | null } }>("/v1/today");
       setEmpty(status.empty);
-      setName(today.profile.display_name || "Job seeker");
+      setName(today.profile.display_name || "");
       setNeedsToken(false);
       setReady(true);
       setError(null);
@@ -66,7 +66,7 @@ export function App() {
         .map((part) => part[0])
         .join("")
         .slice(0, 2)
-        .toUpperCase(),
+        .toUpperCase() || "–",
     [name],
   );
 
@@ -107,8 +107,8 @@ export function App() {
           <button className="profile" onClick={() => setRoute("settings")}>
             <span className="avatar">{initials}</span>
             <span>
-              <strong>{name}</strong>
-              <em>Local profile</em>
+              <strong>{name || "No profile yet"}</strong>
+              <em>{name ? "Local profile" : "Import or load sample data"}</em>
             </span>
           </button>
         </div>
