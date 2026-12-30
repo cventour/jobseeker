@@ -11,7 +11,7 @@
     "dev": "tsx src/cli.ts daemon",
     "seed": "tsx src/cli.ts seed",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run"
+    "test": "npm run build -w @jobseeker/core && vitest run"
   },
   "dependencies": {
     "@jobseeker/core": "*",

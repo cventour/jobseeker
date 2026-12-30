@@ -21,7 +21,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "npm run build -w @jobseeker/core && npm run typecheck -w @jobseeker/core && npm run typecheck -w @jobseeker/daemon && npm run typecheck -w @jobseeker/desktop",
-    "test": "npm run test -w @jobseeker/daemon",
+    "test": "npm run build -w @jobseeker/core && npm run test -w @jobseeker/daemon",
     "tauri": "npm run tauri -w @jobseeker/desktop",
     "icons": "node scripts/make-icons.mjs"
   },
