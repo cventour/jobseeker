@@ -80,7 +80,9 @@ Sweeps use the browser already installed on the machine: Microsoft Edge on Windo
 
 ## Desktop cold start
 
-Windows CI on `8096d29` reached the first interactive screen in 7738 ms. The split was: setup finished at 7386 ms, the web view loaded at 7477 ms, the daemon became healthy at 7695 ms, and Today became interactive at 7738 ms. Tauri creates the WebView2 window before the setup hook, and that hook used to be what started the sidecar. The shell now starts the sidecar before WebView2 creation, creates the WebView2 user-data folder up front, and uses software rendering only when every display adapter is a basic, Hyper-V, remote, or virtual adapter. A machine with a real GPU keeps hardware acceleration. GitHub Windows runners are slower than a desktop; the real-machine number comes from the Windows VM measurement.
+Windows CI on `8469386` reached the first interactive screen in 6836 ms. The split was: daemon healthy at 534 ms, setup began at 6651 ms, setup finished at 6660 ms, the web view loaded at 6742 ms, and Today became interactive at 6836 ms. The sidecar is ready in about half a second. The remaining time is WebView2 window creation on the GitHub Windows runner, which happens before the setup hook. After that hook starts, Today is interactive in 185 ms.
+
+The 3000 ms target is for a real Windows machine. The runner gate is a regression guard: it fails if first-interactive time exceeds twice the `8469386` runner baseline of 6836 ms, which is 13672 ms. The real-machine number is the Windows VM measurement and is recorded separately when that run is available.
 
 ## Desktop memory
 
