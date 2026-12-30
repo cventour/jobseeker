@@ -20,14 +20,14 @@ const SSN_RE = bounded("\\d{3}-\\d{2}-\\d{4}");
 const PHONE_RE = /(?<![\p{L}\p{N}])(?:\+?\d[\d\s().-]{7,}\d)(?![\p{L}\p{N}])/gu;
 const ADDRESS_RE = new RegExp(
   [
-    "\\b\\d{1,5}\\s+[A-Za-z0-9.'-]+(?:\\s+[A-Za-z0-9.'-]+){0,4}\\s+(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Court|Ct)\\b\\.?",
-    "\\b(?:Villa|Apt|Apartment|Office|Flat)\\s*\\d+[A-Za-z]?\\b",
-    "\\b(?:[A-Z][A-Za-z0-9.'-]+\\s+){0,3}(?:Tower|Building|Residence)\\b",
-    "\\b(?:PO Box|P\\.O\\. Box)\\s*\\d+\\b",
-    "\\b[A-Z][A-Za-z]+(?:\\s+[A-Z][A-Za-z]+)?\\s*,\\s*(?:Dubai|Abu Dhabi|Sharjah|Ajman|Fujairah|Ras Al Khaimah|Umm Al Quwain)\\b",
-    "(?:Οδός|Οδος|Λεωφόρος|Λεωφορος)\\s+[\\p{L}.'-]+(?:\\s+[\\p{L}.'-]+){0,3}\\s+\\d+",
-    "(?<![\\p{L}\\p{N}])ΤΚ\\s*\\d{3}\\s?\\d{2}(?![\\p{L}\\p{N}])",
-    "\\b\\d{1,5}\\s+[\\p{L}.'-]+(?:\\s+[\\p{L}.'-]+){0,3}\\s+(?:street|st|road)\\b",
+    `${START}\\d{1,5}\\s+[A-Za-z0-9.'-]+(?:\\s+[A-Za-z0-9.'-]+){0,4}\\s+(?:Street|St|Road|Rd|Avenue|Ave|Boulevard|Blvd|Lane|Ln|Drive|Dr|Way|Court|Ct)${END}\\.?`,
+    `${START}(?:Villa|Apt|Apartment|Office|Flat)\\s*\\d+[A-Za-z]?${END}`,
+    `${START}(?:[A-Z][A-Za-z0-9.'-]+\\s+){0,3}(?:Tower|Building|Residence)${END}`,
+    `${START}(?:PO Box|P\\.O\\. Box)\\s*\\d+${END}`,
+    `${START}[A-Z][A-Za-z]+(?:\\s+[A-Z][A-Za-z]+)?\\s*,\\s*(?:Dubai|Abu Dhabi|Sharjah|Ajman|Fujairah|Ras Al Khaimah|Umm Al Quwain)${END}`,
+    `${START}(?:Οδός|Οδος|Λεωφόρος|Λεωφορος)\\s+[\\p{L}.'-]+(?:\\s+[\\p{L}.'-]+){0,3}\\s+\\d+${END}`,
+    `${START}ΤΚ\\s*\\d{3}\\s?\\d{2}${END}`,
+    `${START}\\d{1,5}\\s+[\\p{L}.'-]+(?:\\s+[\\p{L}.'-]+){0,3}\\s+(?:street|st|road)${END}`,
   ].join("|"),
   "giu",
 );
