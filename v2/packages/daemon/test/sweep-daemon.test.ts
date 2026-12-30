@@ -163,6 +163,7 @@ describe("daemon survives a failed sweep", () => {
       });
       expect(health.ok).toBe(true);
       expect(child.exitCode).toBeNull();
+      expect(output).not.toMatch(/unhandled rejection|uncaught exception/);
     } finally {
       child.kill("SIGTERM");
       await new Promise((resolve) => child.once("exit", resolve));
