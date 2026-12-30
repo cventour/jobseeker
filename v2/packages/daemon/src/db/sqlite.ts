@@ -15,6 +15,15 @@ export class SqliteStore {
     if (!taskColumns.some((column) => column.name === "snoozed_until")) {
       this.db.exec("ALTER TABLE tasks ADD COLUMN snoozed_until TEXT");
     }
+    const roleColumns = this.db.prepare("PRAGMA table_info(roles)").all() as Array<{
+      name: string;
+    }>;
+    if (!roleColumns.some((column) => column.name === "cv_id")) {
+      this.db.exec("ALTER TABLE roles ADD COLUMN cv_id TEXT");
+    }
+    if (!roleColumns.some((column) => column.name === "cv_reason")) {
+      this.db.exec("ALTER TABLE roles ADD COLUMN cv_reason TEXT");
+    }
   }
 
   exec(sql: string): void {

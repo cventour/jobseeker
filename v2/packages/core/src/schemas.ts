@@ -137,6 +137,9 @@ export const SettingsPatchSchema = z.object({
     .optional(),
   jobSearchQuery: z.string().max(200).optional(),
   careersUrls: z.array(z.string().url().max(500)).max(20).optional(),
+  onboardingComplete: z.boolean().optional(),
+  targetRoles: z.string().max(400).optional(),
+  cvDefaults: z.record(z.string().max(40), z.string().max(80)).optional(),
   providerRedaction: z
     .object({
       anthropic: z.boolean(),

@@ -134,6 +134,8 @@ export class JobStore {
       rationale: input.rationale ?? existing?.rationale ?? null,
       description: input.description ?? existing?.description ?? null,
       fit_json: input.fit_json ?? existing?.fit_json ?? null,
+      cv_id: input.cv_id ?? existing?.cv_id ?? null,
+      cv_reason: input.cv_reason ?? existing?.cv_reason ?? null,
       duplicate_of: input.duplicate_of ?? existing?.duplicate_of ?? null,
       live: input.live ?? existing?.live ?? 1,
       saved: input.saved ?? existing?.saved ?? 0,
@@ -144,15 +146,16 @@ export class JobStore {
       `INSERT INTO roles(
          id, company_id, company_name, title, location, work_mode, market, source, job_url, req_id,
          status, cv_match, role_fit, priority, found_date, rationale, description, fit_json,
-         duplicate_of, live, saved, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         cv_id, cv_reason, duplicate_of, live, saved, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          company_id=excluded.company_id, company_name=excluded.company_name, title=excluded.title,
          location=excluded.location, work_mode=excluded.work_mode, market=excluded.market,
          source=excluded.source, job_url=excluded.job_url, req_id=excluded.req_id, status=excluded.status,
          cv_match=excluded.cv_match, role_fit=excluded.role_fit, priority=excluded.priority,
          found_date=excluded.found_date, rationale=excluded.rationale, description=excluded.description,
-         fit_json=excluded.fit_json, duplicate_of=excluded.duplicate_of, live=excluded.live,
+         fit_json=excluded.fit_json, cv_id=excluded.cv_id, cv_reason=excluded.cv_reason,
+         duplicate_of=excluded.duplicate_of, live=excluded.live,
          saved=excluded.saved, updated_at=excluded.updated_at`,
       [
         row.id,
@@ -173,6 +176,8 @@ export class JobStore {
         row.rationale,
         row.description,
         row.fit_json,
+        row.cv_id,
+        row.cv_reason,
         row.duplicate_of,
         row.live,
         row.saved,
@@ -256,6 +261,74 @@ export class JobStore {
 
   listContacts(): ContactRow[] {
     return this.sql.all<ContactRow>("SELECT * FROM contacts ORDER BY name");
+  }
+
+  getContact(id: string): ContactRow | undefined {
+    return this.sql.get<ContactRow>("SELECT * FROM contacts WHERE id = ?", [id]);
+  }
+
+  deleteContact(id: string): void {
+    this.sql.run("DELETE FROM contacts WHERE id = ?", [id]);
+  }
+
+  listCvVariants(): Array<{
+    id: string;
+    name: string;
+    role_type: string | null;
+    filename: string | null;
+    text: string;
+    is_fallback: number;
+  }> {
+    return this.sql.all("SELECT * FROM cv_variants ORDER BY name");
+  }
+
+  upsertCvVariant(input: {
+    id?: string;
+    name: string;
+    roleType?: string | null;
+    filename?: string | null;
+    text: string;
+    fallback?: boolean;
+  }) {
+    const now = nowIso();
+    const id = input.id ? assertSafeId(input.id) : newId("cv");
+    if (input.fallback) this.sql.run("UPDATE cv_variants SET is_fallback = 0");
+    this.sql.run(
+      `INSERT INTO cv_variants(id, name, role_type, filename, text, is_fallback, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET name=excluded.name, role_type=excluded.role_type,
+         filename=excluded.filename, text=excluded.text, is_fallback=excluded.is_fallback, updated_at=excluded.updated_at`,
+      [
+        id,
+        input.name,
+        input.roleType ?? null,
+        input.filename ?? null,
+        input.text,
+        input.fallback ? 1 : 0,
+        now,
+        now,
+      ],
+    );
+    return this.sql.get("SELECT * FROM cv_variants WHERE id = ?", [id]);
+  }
+
+  recordMerge(keptId: string, absorbed: ContactRow): string {
+    const id = newId("merge");
+    this.sql.run(
+      "INSERT INTO contact_merges(id, kept_id, absorbed_json, created_at, undone) VALUES (?, ?, ?, ?, 0)",
+      [id, keptId, JSON.stringify(absorbed), nowIso()],
+    );
+    return id;
+  }
+
+  getMerge(
+    id: string,
+  ): { id: string; kept_id: string; absorbed_json: string; undone: number } | undefined {
+    return this.sql.get("SELECT * FROM contact_merges WHERE id = ?", [id]);
+  }
+
+  markMergeUndone(id: string): void {
+    this.sql.run("UPDATE contact_merges SET undone = 1 WHERE id = ?", [id]);
   }
 
   upsertConversation(

@@ -77,6 +77,12 @@ async function timed(id: DailyStepId, work: () => Promise<unknown>): Promise<Dai
 }
 
 async function syncChannels(deps: DailyRunDeps, settings: AppSettings): Promise<unknown> {
+  if (!settings.googleClientId.trim()) {
+    return {
+      gmail: { skipped: true, detail: "Google is not set up" },
+      calendar: { skipped: true, detail: "Google is not set up" },
+    };
+  }
   const clientId = () => settings.googleClientId;
   const gmail = new GmailConnector(deps.store, deps.secrets, clientId, deps.fetchImpl);
   const calendar = new CalendarConnector(deps.store, deps.secrets, clientId, deps.fetchImpl);
@@ -160,13 +166,17 @@ export async function runDailyStep(deps: DailyRunDeps, id: DailyStepId): Promise
   const settings = loadSettings(deps.store);
   if (id === "sync") {
     const started = Date.now();
-    const result = (await syncChannels(deps, settings)) as Record<string, { error?: string }>;
+    const result = (await syncChannels(deps, settings)) as Record<
+      string,
+      { error?: string; skipped?: boolean }
+    >;
     const errors = Object.values(result)
       .map((item) => item.error)
       .filter((item): item is string => Boolean(item));
+    const skipped = Object.values(result).every((item) => item.skipped);
     return step(
       id,
-      errors.length ? "failed" : "ok",
+      errors.length ? "failed" : skipped ? "skipped" : "ok",
       result,
       Date.now() - started,
       errors.join("; ") || null,

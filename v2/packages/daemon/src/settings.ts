@@ -25,6 +25,9 @@ export interface AppSettings {
   dailyRunAt: string;
   jobSearchQuery: string;
   careersUrls: string[];
+  onboardingComplete: boolean;
+  targetRoles: string;
+  cvDefaults: Record<string, string>;
   providerRedaction: Partial<Record<ProviderId, boolean>>;
   redactionAck: Partial<Record<ProviderId, boolean>>;
   taskModels: Record<TaskKind, TaskModelChoice>;
@@ -43,6 +46,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyRunAt: "",
   jobSearchQuery: "",
   careersUrls: [],
+  onboardingComplete: false,
+  targetRoles: "",
+  cvDefaults: {},
   providerRedaction: {
     anthropic: true,
     openai: true,

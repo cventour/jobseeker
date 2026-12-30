@@ -78,6 +78,10 @@ Sweeps use the browser already installed on the machine: Microsoft Edge on Windo
 
 `jobseeker run` syncs Gmail and Calendar, sweeps LinkedIn Jobs and configured careers pages, scores new roles, writes the morning brief, and queues drafts in Approvals. A failed connector does not stop later steps. Retry one step with `jobseeker run --retry sweep`. Set `dailyRunAt` to `HH:MM` in Settings to schedule the same run.
 
+## Desktop memory
+
+The Windows idle target is 420 MB on Today, including the shell, WebView2, and the daemon. Measurements and the reason 300 MB is not realistic with WebView2 are in [MEMORY.md](MEMORY.md).
+
 ## Tests
 
 ```bash

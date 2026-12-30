@@ -30,6 +30,8 @@ export interface RoleRow {
   rationale: string | null;
   description: string | null;
   fit_json: string | null;
+  cv_id: string | null;
+  cv_reason: string | null;
   duplicate_of: string | null;
   live: number;
   saved: number;

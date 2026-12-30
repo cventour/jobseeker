@@ -10,6 +10,7 @@ import {
 } from "../providers/cloud-redact.js";
 import type { AppSettings } from "../settings.js";
 import { conflict } from "../http-error.js";
+import { chooseCv } from "../cvs.js";
 
 const CATEGORIES: DataCategory[] = ["cv", "role", "company", "profile"];
 
@@ -26,11 +27,12 @@ export async function reviewCvFit(
   if (needsRedactionPreview(settings, provider.id)) {
     throw conflict("Review the redaction preview before the first cloud call for this provider");
   }
+  const cv = chooseCv(store, role);
   const raw = [
     `Role: ${role.title} at ${role.company_name}`,
     `Location: ${role.location ?? ""} ${role.work_mode ?? ""}`,
     `Description: ${role.description ?? role.rationale ?? ""}`,
-    `CV: ${profile.cv_text || "(no CV parsed yet)"}`,
+    `CV (${cv.name}; ${cv.reason}): ${cv.text || "(no CV parsed yet)"}`,
   ].join("\n");
   const redacted = redactForProvider(
     settings,
@@ -58,8 +60,10 @@ export async function reviewCvFit(
     company_name: role.company_name,
     title: role.title,
     cv_match: result.matchPercent / 100,
-    fit_json: JSON.stringify(result),
+    fit_json: JSON.stringify({ ...result, cvName: cv.name, cvReason: cv.reason }),
     rationale: result.verdict,
+    cv_id: cv.id,
+    cv_reason: cv.reason,
   });
   return result;
 }

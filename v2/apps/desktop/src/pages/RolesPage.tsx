@@ -14,6 +14,8 @@ interface Role {
   found_date: string | null;
   live: number;
   duplicate_of: string | null;
+  cv_id: string | null;
+  cv_reason: string | null;
 }
 
 function postedLabel(foundDate: string | null): string {
@@ -54,6 +56,7 @@ export function RolesPage({
   const [detail, setDetail] = useState<{ role: Role; fit: Fit | null } | null>(null);
   const [providerNote, setProviderNote] = useState("the selected provider");
   const [cvName, setCvName] = useState("Security Architecture CV");
+  const [library, setLibrary] = useState<Array<{ id: string; name: string }>>([]);
   const [reviewing, setReviewing] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
@@ -76,7 +79,10 @@ export function RolesPage({
     const choice = settings.settings.taskModels.cvFit;
     setProviderNote(`${choice.provider} / ${choice.model}`);
     setCvName(settings.profile.cv_filename || "Security Architecture CV");
+    setLibrary(await api<Array<{ id: string; name: string }>>("/v1/cvs"));
   };
+
+  const libraryName = (id: string | null) => library.find((cv) => cv.id === id)?.name ?? null;
 
   useEffect(() => {
     void load();
@@ -187,6 +193,17 @@ export function RolesPage({
               {reviewing ? "Reviewing…" : fit ? "Run CV fit review again" : "Run CV fit review"}
             </button>
             {reviewError ? <p className="banner error">{reviewError}</p> : null}
+            <p className="muted">
+              CV used:{" "}
+              {selected.cv_reason
+                ? `${libraryName(selected.cv_id) ?? cvName} — ${selected.cv_reason}`
+                : "Not reviewed yet"}
+            </p>
+            <ChangeCv
+              roleId={selected.id}
+              currentId={selected.cv_id}
+              onChanged={() => void load()}
+            />
 
             <div className="card match-card">
               <div className="match-score">
@@ -298,5 +315,42 @@ export function RolesPage({
         ) : null}
       </div>
     </div>
+  );
+}
+
+function ChangeCv({
+  roleId,
+  currentId,
+  onChanged,
+}: {
+  roleId: string;
+  currentId: string | null;
+  onChanged: () => void;
+}) {
+  const [cvs, setCvs] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    void api<Array<{ id: string; name: string }>>("/v1/cvs").then(setCvs);
+  }, []);
+  if (cvs.length === 0) return null;
+  return (
+    <label className="field">
+      Change CV
+      <select
+        value={currentId ?? ""}
+        onChange={(event) =>
+          void api(`/v1/roles/${roleId}/cv`, {
+            method: "POST",
+            body: JSON.stringify({ cvId: event.target.value }),
+          }).then(onChanged)
+        }
+      >
+        <option value="">Choose a CV</option>
+        {cvs.map((cv) => (
+          <option key={cv.id} value={cv.id}>
+            {cv.name}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

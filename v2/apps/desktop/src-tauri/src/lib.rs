@@ -21,6 +21,8 @@ struct DaemonConnection {
 }
 
 struct DaemonChild(Mutex<Option<Child>>);
+struct DaemonStopping(AtomicBool);
+const DAEMON_RESTART_LIMIT: u32 = 3;
 
 #[cfg(windows)]
 struct KillOnCloseJob(Mutex<Option<isize>>);
@@ -178,6 +180,13 @@ fn daemon_script(app: &tauri::AppHandle) -> Option<PathBuf> {
 }
 
 fn spawn_daemon(app: &tauri::AppHandle) {
+    if app
+        .try_state::<DaemonStopping>()
+        .map(|state| state.0.load(Ordering::SeqCst))
+        .unwrap_or(false)
+    {
+        return;
+    }
     if let Ok(token) = read_token() {
         if daemon_healthy(&token) {
             return;
@@ -247,6 +256,46 @@ fn spawn_daemon(app: &tauri::AppHandle) {
     }
 }
 
+fn set_webview_memory(window: &tauri::Window, low: bool) {
+    #[cfg(windows)]
+    {
+        let Some(webview) = window.app_handle().get_webview_window(window.label()) else {
+            return;
+        };
+        let _ = webview.with_webview(move |platform| {
+            use webview2_com::Microsoft::Web::WebView2::Win32::{
+                ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
+            };
+            use windows_core::Interface;
+            let controller = platform.controller();
+            unsafe {
+                let Ok(core) = controller.CoreWebView2() else {
+                    return;
+                };
+                let Ok(core19) = core.cast::<ICoreWebView2_19>() else {
+                    return;
+                };
+                let level = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL(if low { 1 } else { 0 });
+                let _ = core19.SetMemoryUsageTargetLevel(level);
+                if low {
+                    let _ = controller.SetIsVisible(false);
+                    let handler = webview2_com::TrySuspendCompletedHandler::create(Box::new(
+                        |_result, _suspended| Ok(()),
+                    ));
+                    let _ = core19.TrySuspend(&handler);
+                } else {
+                    let _ = core19.Resume();
+                    let _ = controller.SetIsVisible(true);
+                }
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, low);
+    }
+}
+
 fn fit_window_to_work_area(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -290,12 +339,63 @@ fn fit_window_to_work_area(app: &tauri::AppHandle) {
 }
 
 fn stop_daemon(app: &tauri::AppHandle) {
+    if let Some(stopping) = app.try_state::<DaemonStopping>() {
+        stopping.0.store(true, Ordering::SeqCst);
+    }
     if let Some(state) = app.try_state::<DaemonChild>() {
         if let Some(mut child) = state.0.lock().unwrap().take() {
             let _ = child.kill();
             let _ = child.wait();
         }
     }
+}
+
+fn watch_daemon(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let mut restarts = 0u32;
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let stopping = app
+                .try_state::<DaemonStopping>()
+                .map(|state| state.0.load(Ordering::SeqCst))
+                .unwrap_or(true);
+            if stopping {
+                break;
+            }
+            let exited = {
+                let Some(state) = app.try_state::<DaemonChild>() else {
+                    break;
+                };
+                let mut slot = state.0.lock().unwrap();
+                match slot.as_mut().map(|child| child.try_wait()) {
+                    Some(Ok(Some(status))) => {
+                        *slot = None;
+                        Some(status)
+                    }
+                    _ => None,
+                }
+            };
+            let Some(status) = exited else {
+                continue;
+            };
+            eprintln!("daemon stopped: {status}");
+            if restarts >= DAEMON_RESTART_LIMIT {
+                eprintln!("daemon stopped and was not restarted");
+                break;
+            }
+            restarts += 1;
+            let backoff = Duration::from_millis(400 * 2u64.pow(restarts - 1));
+            std::thread::sleep(backoff);
+            let stopping = app
+                .try_state::<DaemonStopping>()
+                .map(|state| state.0.load(Ordering::SeqCst))
+                .unwrap_or(true);
+            if stopping {
+                break;
+            }
+            spawn_daemon(&app);
+        }
+    });
 }
 
 fn http_exchange(
@@ -416,12 +516,14 @@ fn daemon_connection(app: tauri::AppHandle) -> Result<DaemonConnection, String> 
 pub fn run() {
     tauri::Builder::default()
         .manage(DaemonChild(Mutex::new(None)))
+        .manage(DaemonStopping(AtomicBool::new(false)))
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(windows)]
             app.manage(KillOnCloseJob(Mutex::new(None)));
             fit_window_to_work_area(app.handle());
             spawn_daemon(app.handle());
+            watch_daemon(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -430,6 +532,12 @@ pub fn run() {
                 if !REFIT_AFTER_SHOW.swap(true, Ordering::SeqCst) {
                     fit_window_to_work_area(window.app_handle());
                 }
+                set_webview_memory(window, false);
+            }
+            if matches!(event, WindowEvent::Focused(false))
+                && window.is_minimized().unwrap_or(false)
+            {
+                set_webview_memory(window, true);
             }
             if matches!(
                 event,

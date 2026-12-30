@@ -28,13 +28,34 @@ export function SettingsPage({
   const [importError, setImportError] = useState<string | null>(null);
   const [manual, setManual] = useState({ company: "", title: "", jobUrl: "" });
   const [browserDetail, setBrowserDetail] = useState<string | null>(null);
+  const [connectors, setConnectors] = useState<
+    Array<{
+      id: string;
+      label: string;
+      connected: boolean;
+      scopes?: string[];
+      lastSync?: string | null;
+      detail: string;
+    }>
+  >([]);
+  const [clientId, setClientId] = useState("");
   const desktopPicker = "__TAURI_INTERNALS__" in window;
 
   const loadKeys = async () => {
     const result = await api<{ keysPresent: Record<string, boolean> }>(
       "/v1/settings/keys?refresh=1",
     );
-    setKeysPresent(result.keysPresent);
+    setKeysPresent((previous) => {
+      if (
+        previous &&
+        Object.keys(result.keysPresent).some(
+          (provider) => previous[provider] && !result.keysPresent[provider],
+        )
+      ) {
+        setSaved((current) => (current === "Key stored in the OS keychain." ? null : current));
+      }
+      return result.keysPresent;
+    });
     setKeysFailed(false);
   };
   const load = async () => {
@@ -47,6 +68,9 @@ export function SettingsPage({
   }, []);
   useEffect(() => {
     if (!active) return;
+    void api<typeof connectors>("/v1/connectors")
+      .then(setConnectors)
+      .catch(() => setConnectors([]));
     void api<{ available: boolean; detail: string }>("/v1/browser")
       .then((status) => setBrowserDetail(status.available ? null : status.detail))
       .catch(() => setBrowserDetail(null));
@@ -429,6 +453,77 @@ export function SettingsPage({
           Import v0.7 folder
         </button>
         {importError ? <p className="banner error">{importError}</p> : null}
+      </section>
+
+      <section className="card stack">
+        <h2>Connectors</h2>
+        <p className="muted">
+          Gmail and Calendar use read-only scopes. JobSeeker never sends mail or edits events.
+          Sweeps use a dedicated browser profile you sign in to yourself.
+        </p>
+        <label className="field">
+          Google OAuth client id
+          <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
+        </label>
+        <button
+          className="btn ghost"
+          onClick={() =>
+            void api("/v1/settings", {
+              method: "PUT",
+              body: JSON.stringify({ googleClientId: clientId }),
+            }).then(() => setSaved("Google client id saved."))
+          }
+        >
+          Save client id
+        </button>
+        {connectors.map((connector) => (
+          <article key={connector.id} className="card">
+            <h3>{connector.label}</h3>
+            <p>{connector.connected ? "Connected" : "Not connected"}</p>
+            <p className="muted">{(connector.scopes ?? []).join(", ") || connector.detail}</p>
+            <p className="muted">Last sync: {connector.lastSync || "Never"}</p>
+            {connector.id === "gmail" || connector.id === "calendar" ? (
+              <div className="field-row">
+                {connector.connected ? (
+                  <button
+                    className="btn ghost"
+                    onClick={() =>
+                      void api(`/v1/connectors/${connector.id}/disconnect`, {
+                        method: "POST",
+                      }).then(() => api<typeof connectors>("/v1/connectors").then(setConnectors))
+                    }
+                  >
+                    Disconnect
+                  </button>
+                ) : (
+                  <button
+                    className="btn ghost"
+                    onClick={() =>
+                      void api<{ authUrl: string }>(`/v1/connectors/${connector.id}/connect`, {
+                        method: "POST",
+                      })
+                        .then((started) => {
+                          window.open(started.authUrl, "_blank", "noopener");
+                          setSaved(
+                            `Finish ${connector.label} sign-in in the browser. Access stays read-only.`,
+                          );
+                        })
+                        .catch((err: unknown) =>
+                          setError(errorMessage(err, "Could not start Google sign-in")),
+                        )
+                    }
+                  >
+                    Connect
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </article>
+        ))}
+        <p className="muted">
+          Data stays on this device except calls to the AI provider you choose, and those are
+          redacted.
+        </p>
         <div className="model-row">
           <input
             placeholder="Company"

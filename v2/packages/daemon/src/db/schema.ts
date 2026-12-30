@@ -156,6 +156,25 @@ CREATE TABLE IF NOT EXISTS profile (
   criteria_json TEXT
 );
 
+CREATE TABLE IF NOT EXISTS cv_variants (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  role_type TEXT,
+  filename TEXT,
+  text TEXT NOT NULL,
+  is_fallback INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS contact_merges (
+  id TEXT PRIMARY KEY,
+  kept_id TEXT NOT NULL,
+  absorbed_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  undone INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY,
   started_at TEXT NOT NULL,

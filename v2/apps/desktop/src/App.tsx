@@ -1,17 +1,36 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { api, establishDevSession, resolveConnection } from "./lib/api";
 import { prefetchSettings } from "./lib/settings-cache";
-import { ApprovalsPage } from "./pages/ApprovalsPage";
-import { EmptyPage } from "./pages/EmptyPage";
-import { PeoplePage } from "./pages/PeoplePage";
-import { PipelinePage } from "./pages/PipelinePage";
-import { PrivacyPage } from "./pages/PrivacyPage";
-import { RolesPage } from "./pages/RolesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TodayPage } from "./pages/TodayPage";
 
+const ApprovalsPage = lazy(() =>
+  import("./pages/ApprovalsPage").then((module) => ({ default: module.ApprovalsPage })),
+);
+const CvLibraryPage = lazy(() =>
+  import("./pages/CvLibraryPage").then((module) => ({ default: module.CvLibraryPage })),
+);
+const DailyRunPage = lazy(() =>
+  import("./pages/DailyRunPage").then((module) => ({ default: module.DailyRunPage })),
+);
+const OnboardingPage = lazy(() =>
+  import("./pages/OnboardingPage").then((module) => ({ default: module.OnboardingPage })),
+);
+const PeoplePage = lazy(() =>
+  import("./pages/PeoplePage").then((module) => ({ default: module.PeoplePage })),
+);
+const PipelinePage = lazy(() =>
+  import("./pages/PipelinePage").then((module) => ({ default: module.PipelinePage })),
+);
+const PrivacyPage = lazy(() =>
+  import("./pages/PrivacyPage").then((module) => ({ default: module.PrivacyPage })),
+);
+const RolesPage = lazy(() =>
+  import("./pages/RolesPage").then((module) => ({ default: module.RolesPage })),
+);
+
 export type Route =
-  "today" | "roles" | "pipeline" | "approvals" | "people" | "privacy" | "settings";
+  "today" | "roles" | "pipeline" | "approvals" | "people" | "cvs" | "run" | "privacy" | "settings";
 
 const NAV: { id: Route; label: string }[] = [
   { id: "today", label: "Today" },
@@ -19,6 +38,8 @@ const NAV: { id: Route; label: string }[] = [
   { id: "pipeline", label: "Pipeline" },
   { id: "approvals", label: "Approvals" },
   { id: "people", label: "People" },
+  { id: "cvs", label: "CVs" },
+  { id: "run", label: "Daily run" },
   { id: "privacy", label: "Privacy" },
   { id: "settings", label: "Settings" },
 ];
@@ -31,6 +52,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [empty, setEmpty] = useState(false);
+  const [onboarding, setOnboarding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [needsToken, setNeedsToken] = useState(false);
   const [tokenInput, setTokenInput] = useState("");
@@ -45,10 +67,11 @@ export function App() {
       if (conn.token && !("__TAURI_INTERNALS__" in window)) {
         await establishDevSession(conn.token);
       }
-      const status = await api<{ empty: boolean }>("/v1/status");
+      const status = await api<{ empty: boolean; onboardingComplete: boolean }>("/v1/status");
       const today = await api<{ profile: { display_name: string | null } }>("/v1/today");
       await prefetchSettings().catch(() => undefined);
       setEmpty(status.empty);
+      setOnboarding(!status.onboardingComplete);
       setName(today.profile.display_name || "");
       setNeedsToken(false);
       setReady(true);
@@ -97,7 +120,10 @@ export function App() {
             <button
               key={item.id}
               className={route === item.id ? "nav active" : "nav"}
-              onClick={() => setRoute(item.id)}
+              onClick={() => {
+                setNotice(null);
+                setRoute(item.id);
+              }}
             >
               <NavIcon name={item.id} />
               {item.label}
@@ -151,36 +177,40 @@ export function App() {
         {!ready && !error && !needsToken ? (
           <p className="muted pad">Loading local memory…</p>
         ) : null}
-        {ready && empty && route !== "settings" ? (
-          <EmptyPage
-            onLoaded={async () => {
-              await boot();
-              setRoute("today");
-            }}
-          />
-        ) : null}
-        {ready && !empty && route === "today" ? (
-          <TodayPage
-            onOpenRole={openRole}
-            onOpenApproval={openApproval}
-            onOpenPipeline={() => setRoute("pipeline")}
-            onNotice={setNotice}
-          />
-        ) : null}
-        {ready && !empty && route === "roles" ? (
-          <RolesPage
-            selectedId={roleId}
-            onSelect={setRoleId}
-            onOpenApproval={openApproval}
-            onNotice={setNotice}
-          />
-        ) : null}
-        {ready && route === "pipeline" ? <PipelinePage /> : null}
-        {ready && !empty && route === "approvals" ? (
-          <ApprovalsPage selectedId={approvalId} onSelect={setApprovalId} />
-        ) : null}
-        {ready && route === "people" ? <PeoplePage /> : null}
-        {ready && route === "privacy" ? <PrivacyPage /> : null}
+        <Suspense fallback={<p className="muted pad">Loading…</p>}>
+          {ready && onboarding && route !== "settings" ? (
+            <OnboardingPage
+              onDone={async () => {
+                await boot();
+                setRoute("today");
+              }}
+            />
+          ) : null}
+          {ready && !onboarding && route === "today" ? (
+            <TodayPage
+              onOpenRole={openRole}
+              onOpenApproval={openApproval}
+              onOpenPipeline={() => setRoute("pipeline")}
+              onNotice={setNotice}
+            />
+          ) : null}
+          {ready && !onboarding && route === "roles" ? (
+            <RolesPage
+              selectedId={roleId}
+              onSelect={setRoleId}
+              onOpenApproval={openApproval}
+              onNotice={setNotice}
+            />
+          ) : null}
+          {ready && route === "pipeline" ? <PipelinePage /> : null}
+          {ready && !onboarding && route === "approvals" ? (
+            <ApprovalsPage selectedId={approvalId} onSelect={setApprovalId} />
+          ) : null}
+          {ready && route === "people" ? <PeoplePage /> : null}
+          {ready && route === "cvs" ? <CvLibraryPage /> : null}
+          {ready && route === "run" ? <DailyRunPage /> : null}
+          {ready && route === "privacy" ? <PrivacyPage /> : null}
+        </Suspense>
         {ready ? (
           <div hidden={route !== "settings"}>
             <SettingsPage
@@ -203,6 +233,8 @@ function NavIcon({ name }: { name: Route }) {
     pipeline: "M4 7h6v10H4zM14 7h6v6h-6z",
     approvals: "M5 12l4 4 10-10",
     people: "M12 12a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-7 8a7 7 0 0 1 14 0",
+    cvs: "M7 4h10v16H7z",
+    run: "M5 12h14M12 5v14",
     privacy: "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z",
     settings: "M12 8a4 4 0 1 0 4 4 4 4 0 0 0-4-4z",
   };

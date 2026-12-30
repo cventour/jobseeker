@@ -47,6 +47,7 @@ import {
   redactForProvider,
 } from "../providers/cloud-redact.js";
 import { roleView, todayView } from "../views.js";
+import { mergeContacts, peopleView, undoMerge } from "../people.js";
 import type { Runtime } from "../runtime.js";
 import { writePrivateFile } from "../paths.js";
 
@@ -238,6 +239,7 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       ok: true,
       counts: store.counts(),
       empty: storeIsEmpty(store),
+      onboardingComplete: loadSettings(store).onboardingComplete || !storeIsEmpty(store),
       home: runtime.paths.home,
       secretsBackend: runtime.secrets.backend,
     };
@@ -355,7 +357,62 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     return store.upsertTask({ ...task, status: "open", snoozed_until: null });
   }
   if (method === "GET" && url.pathname === "/v1/pipeline") return store.listApplications();
-  if (method === "GET" && url.pathname === "/v1/people") return store.listContacts();
+  if (method === "GET" && url.pathname === "/v1/people") return peopleView(store);
+  if (method === "POST" && url.pathname === "/v1/people/merge") {
+    const body = (await readBody(req)) as { leftId?: unknown; rightId?: unknown };
+    if (typeof body.leftId !== "string" || typeof body.rightId !== "string") {
+      throw badRequest("Merge needs two contact ids");
+    }
+    try {
+      return mergeContacts(store, body.leftId, body.rightId);
+    } catch (error) {
+      throw badRequest(error instanceof Error ? error.message : "Could not merge contacts");
+    }
+  }
+  if (method === "POST" && parts[1] === "people" && parts[2] === "merge" && parts[4] === "undo") {
+    try {
+      undoMerge(store, parts[3] ?? "");
+      return { ok: true };
+    } catch (error) {
+      throw badRequest(error instanceof Error ? error.message : "Could not undo the merge");
+    }
+  }
+  if (method === "GET" && url.pathname === "/v1/cvs") return store.listCvVariants();
+  if (method === "POST" && url.pathname === "/v1/cvs") {
+    const body = (await readBody(req)) as {
+      name?: unknown;
+      text?: unknown;
+      roleType?: unknown;
+      fallback?: unknown;
+    };
+    if (typeof body.name !== "string" || typeof body.text !== "string" || !body.name.trim()) {
+      throw badRequest("A CV needs a name and text");
+    }
+    const saved = store.upsertCvVariant({
+      name: body.name.trim(),
+      text: body.text,
+      roleType: typeof body.roleType === "string" ? body.roleType : null,
+      fallback: body.fallback === true,
+    }) as { id: string; role_type: string | null };
+    if (saved.role_type?.trim()) {
+      const settings = loadSettings(store);
+      applySettingsPatch(store, {
+        cvDefaults: { ...settings.cvDefaults, [saved.role_type.trim()]: saved.id },
+      });
+    }
+    return saved;
+  }
+  if (method === "POST" && parts[1] === "roles" && parts[3] === "cv") {
+    const role = store.getRole(parts[2] ?? "");
+    if (!role) throw notFound("Role not found");
+    const body = (await readBody(req)) as { cvId?: unknown };
+    if (typeof body.cvId !== "string") throw badRequest("Choose a CV");
+    return store.upsertRole({
+      ...role,
+      cv_id: body.cvId,
+      cv_reason: "Chosen for this role",
+    });
+  }
   if (method === "GET" && url.pathname === "/v1/tasks") return store.listTasks();
   if (method === "GET" && url.pathname === "/v1/audit") return store.listAudit();
   if (method === "GET" && url.pathname === "/v1/search") {
