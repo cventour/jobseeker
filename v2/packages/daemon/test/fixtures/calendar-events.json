@@ -1,0 +1,22 @@
+{
+  "nextSyncToken": "sync-2",
+  "items": [
+    {
+      "id": "evt1",
+      "status": "confirmed",
+      "summary": "Northwind panel interview",
+      "description": "Panel interview with the security team",
+      "start": { "dateTime": "2026-12-31T11:30:00+04:00" },
+      "attendees": [
+        { "email": "alex.carter@example.com", "self": true },
+        { "email": "hiring@northwind.example", "displayName": "Northwind Hiring" }
+      ]
+    },
+    {
+      "id": "evt2",
+      "status": "confirmed",
+      "summary": "Dentist",
+      "start": { "dateTime": "2026-12-31T16:00:00+04:00" }
+    }
+  ]
+}

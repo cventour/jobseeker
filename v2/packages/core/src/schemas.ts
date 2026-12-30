@@ -129,6 +129,23 @@ export const SettingsPatchSchema = z.object({
     }, "Timezone must be a valid IANA name")
     .optional(),
   displayName: z.string().max(80).optional(),
+  googleClientId: z.string().max(200).optional(),
+  providerRedaction: z
+    .object({
+      anthropic: z.boolean(),
+      openai: z.boolean(),
+      "openai-compatible": z.boolean(),
+    })
+    .partial()
+    .optional(),
+  redactionAck: z
+    .object({
+      anthropic: z.boolean(),
+      openai: z.boolean(),
+      "openai-compatible": z.boolean(),
+    })
+    .partial()
+    .optional(),
   taskModels: z
     .object({
       cvFit: z.object({

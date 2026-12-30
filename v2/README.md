@@ -59,6 +59,17 @@ npx jobseeker brief
 npx jobseeker approvals
 ```
 
+## Google connectors
+
+Gmail and Calendar use your own Google Cloud OAuth client. Create a Desktop client, add the client id in Settings, and connect each service. JobSeeker requests read-only scopes only:
+
+- `https://www.googleapis.com/auth/gmail.readonly`
+- `https://www.googleapis.com/auth/calendar.readonly`
+
+The sign-in redirect is a loopback address on `127.0.0.1`. Tokens are stored in the OS keychain. Disconnect deletes them. JobSeeker never sends mail or edits calendar events.
+
+Data stays on this device except calls to the AI provider you choose, and those are redacted. Redaction cannot guarantee removing every identifying detail.
+
 ## Tests
 
 ```bash

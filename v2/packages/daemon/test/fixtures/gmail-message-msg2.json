@@ -1,0 +1,15 @@
+{
+  "id": "msg2",
+  "threadId": "thr2",
+  "labelIds": ["INBOX"],
+  "snippet": "Lunch on Friday?",
+  "internalDate": "1798601000000",
+  "payload": {
+    "headers": [
+      { "name": "From", "value": "friend@example.com" },
+      { "name": "Subject", "value": "Lunch" }
+    ],
+    "mimeType": "text/plain",
+    "body": { "data": "THVuY2ggb24gRnJpZGF5Pw==" }
+  }
+}

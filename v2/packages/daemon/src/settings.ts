@@ -19,6 +19,9 @@ export interface AppSettings {
   ignorePrivateConversations: boolean;
   timezone: string;
   displayName: string;
+  googleClientId: string;
+  providerRedaction: Partial<Record<ProviderId, boolean>>;
+  redactionAck: Partial<Record<ProviderId, boolean>>;
   taskModels: Record<TaskKind, TaskModelChoice>;
   providers: Record<Exclude<ProviderId, "mock">, ProviderConfig>;
 }
@@ -30,6 +33,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   ignorePrivateConversations: true,
   timezone: "Asia/Dubai",
   displayName: "",
+  googleClientId: "",
+  providerRedaction: {
+    anthropic: true,
+    openai: true,
+    "openai-compatible": true,
+  },
+  redactionAck: {},
   taskModels: {
     cvFit: { provider: "mock", model: "mock-strong", tier: "strong" },
     morningBrief: { provider: "mock", model: "mock-fast", tier: "fast" },
@@ -56,6 +66,8 @@ export function loadSettings(store: JobStore): AppSettings {
       ...parsed,
       taskModels: { ...DEFAULT_SETTINGS.taskModels, ...parsed.taskModels },
       providers: { ...DEFAULT_SETTINGS.providers, ...parsed.providers },
+      providerRedaction: { ...DEFAULT_SETTINGS.providerRedaction, ...parsed.providerRedaction },
+      redactionAck: { ...DEFAULT_SETTINGS.redactionAck, ...parsed.redactionAck },
     };
   } catch {
     return structuredClone(DEFAULT_SETTINGS);
@@ -77,6 +89,8 @@ export function applySettingsPatch(store: JobStore, patch: SettingsPatch): AppSe
     ...patch,
     taskModels: { ...current.taskModels, ...patch.taskModels } as AppSettings["taskModels"],
     providers: { ...current.providers, ...patch.providers } as AppSettings["providers"],
+    providerRedaction: { ...current.providerRedaction, ...patch.providerRedaction },
+    redactionAck: { ...current.redactionAck, ...patch.redactionAck },
   };
   if (next.localOnly) {
     for (const task of Object.keys(next.taskModels) as TaskKind[]) {

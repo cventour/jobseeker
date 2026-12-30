@@ -10,6 +10,13 @@ import { audit, auditModelCall } from "../audit/log.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import type { AppSettings } from "../settings.js";
 import { defaultConnectors } from "../connectors/types.js";
+import {
+  namesFromStore,
+  needsRedactionPreview,
+  redactForProvider,
+  restoreForProvider,
+} from "../providers/cloud-redact.js";
+import { conflict } from "../http-error.js";
 
 const CATEGORIES: DataCategory[] = ["task", "role", "application", "conversation", "calendar"];
 
@@ -42,15 +49,28 @@ export async function runMorningBrief(
     providerId = resolved.provider.id;
     model = resolved.model;
     auditModelCall(store, providerId, model, CATEGORIES, "morningBrief");
-    result = await resolved.provider.completeStructured({
-      system:
-        "You write a short morning brief for a job seeker. Never send or apply. Return JSON only.",
-      user: JSON.stringify(snapshot),
-      model,
-      dataCategories: CATEGORIES,
-      schema: MorningBriefResultSchema,
-      schemaName: "morningBrief",
-    });
+    const settingsNow = settings;
+    if (needsRedactionPreview(settingsNow, resolved.provider.id)) {
+      throw conflict("Review the redaction preview before the first cloud call for this provider");
+    }
+    const redacted = redactForProvider(
+      settingsNow,
+      resolved.provider.id,
+      JSON.stringify(snapshot),
+      namesFromStore(store.getProfile().display_name, store.listContacts()),
+    );
+    result = restoreForProvider(
+      await resolved.provider.completeStructured({
+        system:
+          "You write a short morning brief for a job seeker. Never send or apply. Return JSON only.",
+        user: redacted.text,
+        model,
+        dataCategories: CATEGORIES,
+        schema: MorningBriefResultSchema,
+        schemaName: "morningBrief",
+      }),
+      redacted.map,
+    );
   } catch (error) {
     store.updateRun(runId, { finished_at: nowIso(), status: "failed" });
     throw error;

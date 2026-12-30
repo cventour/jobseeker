@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
+import { ensureRedactionAck } from "../lib/redaction";
 
 interface Role {
   id: string;
@@ -173,7 +174,8 @@ export function RolesPage({
               onClick={() => {
                 setReviewing(true);
                 setReviewError(null);
-                void api(`/v1/roles/${selected.id}/review`, { method: "POST" })
+                void ensureRedactionAck()
+                  .then(() => api(`/v1/roles/${selected.id}/review`, { method: "POST" }))
                   .then(() => {
                     onNotice(`CV fit review finished using ${providerNote}.`);
                     return load();

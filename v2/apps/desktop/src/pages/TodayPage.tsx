@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { ensureRedactionAck } from "../lib/redaction";
 
 interface BriefItem {
   id: string;
@@ -88,6 +89,7 @@ export function TodayPage({
   const runNow = async () => {
     setBusy(true);
     try {
+      await ensureRedactionAck();
       await api("/v1/run", { method: "POST" });
       await load();
     } finally {

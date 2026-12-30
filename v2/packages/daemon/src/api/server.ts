@@ -31,7 +31,18 @@ import { isCalendarDate, tomorrowYmd, zonedYmd } from "../dates.js";
 import { applySettingsPatch, loadSettings } from "../settings.js";
 import { reviewCvFit } from "../workflows/cv-fit.js";
 import { runMorningBrief } from "../workflows/morning-brief.js";
+import {
+  beginGoogleConnect,
+  disconnectGoogle,
+  googleConnectStatus,
+} from "../connectors/connect.js";
 import { defaultConnectors } from "../connectors/types.js";
+import {
+  REDACTION_NOTICE,
+  namesFromStore,
+  needsRedactionPreview,
+  redactForProvider,
+} from "../providers/cloud-redact.js";
 import { roleView, todayView } from "../views.js";
 import type { Runtime } from "../runtime.js";
 import { writePrivateFile } from "../paths.js";
@@ -344,7 +355,99 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     return store.search(url.searchParams.get("q") ?? "");
   }
   if (method === "GET" && url.pathname === "/v1/connectors") {
-    return Promise.all(defaultConnectors().map((c) => c.status()));
+    return Promise.all(
+      defaultConnectors({
+        store,
+        secrets: runtime.secrets,
+        clientId: () => loadSettings(store).googleClientId,
+      }).map((connector) => connector.status()),
+    );
+  }
+  if (
+    method === "POST" &&
+    parts[1] === "connectors" &&
+    (parts[2] === "gmail" || parts[2] === "calendar") &&
+    parts[3] === "connect"
+  ) {
+    const settings = loadSettings(store);
+    return beginGoogleConnect({
+      connector: parts[2],
+      clientId: settings.googleClientId,
+      secrets: runtime.secrets,
+    });
+  }
+  if (
+    method === "GET" &&
+    parts[1] === "connectors" &&
+    (parts[2] === "gmail" || parts[2] === "calendar") &&
+    parts[3] === "connect"
+  ) {
+    return googleConnectStatus(parts[2]);
+  }
+  if (
+    method === "POST" &&
+    parts[1] === "connectors" &&
+    (parts[2] === "gmail" || parts[2] === "calendar") &&
+    parts[3] === "disconnect"
+  ) {
+    await disconnectGoogle(runtime.secrets, parts[2]);
+    if (parts[2] === "gmail") {
+      store.setSetting("gmailHistoryId", "");
+      store.setSetting("gmailLastSync", "");
+    } else {
+      store.setSetting("calendarSyncToken", "");
+      store.setSetting("calendarLastSync", "");
+    }
+    return { ok: true, connector: parts[2] };
+  }
+  if (
+    method === "POST" &&
+    parts[1] === "connectors" &&
+    (parts[2] === "gmail" || parts[2] === "calendar") &&
+    parts[3] === "sync"
+  ) {
+    const connector = defaultConnectors({
+      store,
+      secrets: runtime.secrets,
+      clientId: () => loadSettings(store).googleClientId,
+    }).find((item) => item.id === parts[2]);
+    if (!connector) throw notFound("Connector not found");
+    return connector.sync();
+  }
+  if (method === "GET" && url.pathname === "/v1/redaction/preview") {
+    const settings = loadSettings(store);
+    const provider = settings.taskModels.cvFit.provider;
+    const sample = [
+      store.getProfile().display_name ?? "",
+      store.getProfile().cv_text ?? "",
+      ...store.listContacts().map((contact) => `${contact.name ?? ""} ${contact.email ?? ""}`),
+    ].join("\n");
+    const redacted = redactForProvider(
+      settings,
+      provider,
+      sample || "No profile text yet.",
+      namesFromStore(store.getProfile().display_name, store.listContacts()),
+    );
+    return {
+      provider,
+      required: needsRedactionPreview(settings, provider),
+      notice: REDACTION_NOTICE,
+      preview: redacted.text,
+    };
+  }
+  if (method === "POST" && url.pathname === "/v1/redaction/ack") {
+    const body = (await readBody(req)) as { provider?: unknown };
+    if (
+      body.provider !== "anthropic" &&
+      body.provider !== "openai" &&
+      body.provider !== "openai-compatible"
+    ) {
+      throw badRequest("Redaction acknowledgement is only for cloud providers");
+    }
+    const settings = loadSettings(store);
+    return applySettingsPatch(store, {
+      redactionAck: { ...settings.redactionAck, [body.provider]: true },
+    });
   }
   if (method === "GET" && url.pathname === "/v1/settings") {
     return {
