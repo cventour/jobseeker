@@ -29,3 +29,17 @@ test("three cancelled attempts are macOS unverified, not a failure", () => {
     status: "macOS unverified",
   });
 });
+
+test("abandoned attempts with no runner are macOS unverified", () => {
+  assert.deepEqual(macosCiVerdict(["abandoned", "abandoned", "abandoned"]), {
+    ok: true,
+    status: "macOS unverified",
+  });
+});
+
+test("a retry after an abandoned attempt can pass", () => {
+  assert.deepEqual(macosCiVerdict(["abandoned", "success", "skipped"]), {
+    ok: true,
+    status: "passed",
+  });
+});
