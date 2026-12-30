@@ -11,6 +11,13 @@ import {
 
 const PROVIDERS = ["anthropic", "openai", "openai-compatible", "ollama", "lmstudio"] as const;
 
+function defaultModel(provider: string, tier: string): string {
+  if (provider === "anthropic") return "claude-sonnet-4";
+  if (provider === "openai") return "gpt-4.1";
+  if (provider === "openai-compatible") return "openai/gpt-4.1";
+  return tier === "fast" ? "llama3.2" : "llama3.1";
+}
+
 export function SettingsPage({
   active = true,
   onImported,
@@ -297,7 +304,11 @@ export function SettingsPage({
                     ...data.settings,
                     taskModels: {
                       ...data.settings.taskModels,
-                      [task]: { ...choice, provider: e.target.value },
+                      [task]: {
+                        ...choice,
+                        provider: e.target.value,
+                        model: defaultModel(e.target.value, choice.tier),
+                      },
                     },
                   },
                 })

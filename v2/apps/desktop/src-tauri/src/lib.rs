@@ -658,10 +658,28 @@ fn process_started() -> Instant {
 
 fn write_startup_marker(name: &str) {
     let path = home_dir().join(name);
-    if path.exists() {
-        return;
-    }
     let _ = fs::write(path, process_started().elapsed().as_millis().to_string());
+}
+
+fn reset_startup_markers() {
+    let home = home_dir();
+    for name in [
+        "startup-entry-ms",
+        "startup-setup-begin-ms",
+        "startup-setup-ms",
+        "startup-webview-ms",
+        "startup-daemon-ms",
+        "startup-ready",
+    ] {
+        let _ = fs::remove_file(home.join(name));
+    }
+}
+
+pub fn mark_process_entry() {
+    let _ = process_started();
+    let _ = fs::create_dir_all(home_dir());
+    reset_startup_markers();
+    write_startup_marker("startup-entry-ms");
 }
 
 fn watch_daemon_ready(app: tauri::AppHandle) {
@@ -690,6 +708,9 @@ fn mark_ready() -> Result<(), String> {
 pub fn run() {
     let _ = process_started();
     let _ = fs::create_dir_all(home_dir());
+    if !home_dir().join("startup-entry-ms").exists() {
+        mark_process_entry();
+    }
     warm_webview_data_dir();
     start_daemon_early();
     let context = tauri::generate_context!();
@@ -716,7 +737,6 @@ pub fn run() {
             watch_daemon_ready(app.handle().clone());
             fit_window_to_work_area(app.handle());
             write_startup_marker("startup-setup-ms");
-            let _ = fs::remove_file(home_dir().join("startup-ready"));
             Ok(())
         })
         .on_page_load(|_webview, payload| {

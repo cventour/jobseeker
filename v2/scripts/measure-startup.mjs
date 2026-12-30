@@ -20,7 +20,7 @@ const child = spawn(exe, [], {
   windowsHide: true,
 });
 
-const deadline = Date.now() + 15000;
+const deadline = Date.now() + 45000;
 while (Date.now() < deadline && !fs.existsSync(marker)) {
   await new Promise((resolve) => setTimeout(resolve, 50));
 }
@@ -30,18 +30,20 @@ const readMarker = (name) => {
   const file = path.join(home, name);
   return fs.existsSync(file) ? Number(fs.readFileSync(file, "utf8")) : null;
 };
+const entryMs = readMarker("startup-entry-ms");
 const daemonMs = readMarker("startup-daemon-ms");
 const setupBeginMs = readMarker("startup-setup-begin-ms");
 const setupMs = readMarker("startup-setup-ms");
 const webviewMs = readMarker("startup-webview-ms");
 child.kill();
 if (!Number.isFinite(reported)) {
-  throw new Error(`Desktop UI did not become ready within 15s (wall ${wallMs} ms)`);
+  throw new Error(`Desktop UI did not become ready within 45s (wall ${wallMs} ms)`);
 }
 console.log(
   JSON.stringify({
     wallMs,
     reportedMs: reported,
+    entryMs,
     daemonMs,
     setupBeginMs,
     setupMs,
@@ -50,7 +52,7 @@ console.log(
   }),
 );
 console.log(
-  `daemon healthy at ${daemonMs ?? "unknown"} ms; setup began at ${setupBeginMs ?? "unknown"} ms; setup finished at ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms; first interactive at ${reported} ms`,
+  `process entry at ${entryMs ?? "unknown"} ms; daemon healthy at ${daemonMs ?? "unknown"} ms; setup began at ${setupBeginMs ?? "unknown"} ms; setup finished at ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms; first interactive at ${reported} ms`,
 );
 const runnerBaselineMs = 6836;
 const regressionLimitMs = runnerBaselineMs * 2;

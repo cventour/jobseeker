@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { api, establishDevSession, resolveConnection } from "./lib/api";
 import { prefetchSettings } from "./lib/settings-cache";
 import { RedactionHost } from "./components/RedactionModal";
-import { SettingsPage } from "./pages/SettingsPage";
 import { TodayPage } from "./pages/TodayPage";
 
 const ApprovalsPage = lazy(() =>
@@ -28,6 +27,9 @@ const PrivacyPage = lazy(() =>
 );
 const RolesPage = lazy(() =>
   import("./pages/RolesPage").then((module) => ({ default: module.RolesPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./pages/SettingsPage").then((module) => ({ default: module.SettingsPage })),
 );
 
 export type Route =
@@ -71,22 +73,23 @@ export function App() {
       }
       const status = await api<{ empty: boolean; onboardingComplete: boolean }>("/v1/status");
       const today = await api<{ profile: { display_name: string | null } }>("/v1/today");
-      const payload = await prefetchSettings().catch(() => null);
-      if (payload) {
-        const cloud = payload.settings.localOnly
-          ? null
-          : payload.settings.taskModels.cvFit?.provider;
-        const labels: Record<string, string> = {
-          anthropic: "Anthropic",
-          openai: "OpenAI",
-          "openai-compatible": "OpenAI-compatible",
-        };
-        setEdition(
-          cloud && cloud !== "mock" && cloud !== "ollama" && cloud !== "lmstudio"
-            ? `2.0 · Cloud: ${labels[cloud] ?? cloud}`
-            : "2.0 · Local",
-        );
-      }
+      void prefetchSettings()
+        .then((payload) => {
+          const cloud = payload.settings.localOnly
+            ? null
+            : payload.settings.taskModels.cvFit?.provider;
+          const labels: Record<string, string> = {
+            anthropic: "Anthropic",
+            openai: "OpenAI",
+            "openai-compatible": "OpenAI-compatible",
+          };
+          setEdition(
+            cloud && cloud !== "mock" && cloud !== "ollama" && cloud !== "lmstudio"
+              ? `2.0 · Cloud: ${labels[cloud] ?? cloud}`
+              : "2.0 · Local",
+          );
+        })
+        .catch(() => undefined);
       setEmpty(status.empty);
       setOnboarding(!status.onboardingComplete);
       setName(today.profile.display_name || "");
@@ -248,17 +251,15 @@ export function App() {
           {ready && !onboarding && route === "cvs" ? <CvLibraryPage /> : null}
           {ready && !onboarding && route === "run" ? <DailyRunPage /> : null}
           {ready && !onboarding && route === "privacy" ? <PrivacyPage /> : null}
-        </Suspense>
-        {ready && !onboarding ? (
-          <div hidden={route !== "settings"}>
+          {ready && !onboarding && route === "settings" ? (
             <SettingsPage
-              active={route === "settings"}
+              active
               onImported={async () => {
                 await boot();
               }}
             />
-          </div>
-        ) : null}
+          ) : null}
+        </Suspense>
       </main>
     </div>
   );

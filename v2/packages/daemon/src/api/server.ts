@@ -28,7 +28,12 @@ import { logLine } from "../log.js";
 import { providerAccount } from "../secrets/keychain.js";
 import { seedSample, storeIsEmpty } from "../seed/sample.js";
 import { isCalendarDate, tomorrowYmd, zonedYmd } from "../dates.js";
-import { acknowledgeRedaction, applySettingsPatch, loadSettings } from "../settings.js";
+import {
+  acknowledgeRedaction,
+  applySettingsPatch,
+  loadSettings,
+  modelMatchesProvider,
+} from "../settings.js";
 import { GOOGLE_CLIENT_SECRET_ACCOUNT } from "../connectors/connect.js";
 import { reviewCvFit } from "../workflows/cv-fit.js";
 import { continueDailyRun, retryDailyStep, runDaily } from "../workflows/daily-run.js";
@@ -603,6 +608,14 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   }
   if (method === "PUT" && url.pathname === "/v1/settings") {
     const patch = SettingsPatchSchema.parse(await readBody(req));
+    if (patch.taskModels) {
+      for (const choice of Object.values(patch.taskModels)) {
+        if (!choice) continue;
+        if (!modelMatchesProvider(choice.provider, choice.model)) {
+          throw badRequest(`${choice.model} is not a ${choice.provider} model`);
+        }
+      }
+    }
     if (patch.cvDefaults) {
       const known = new Set(store.listCvVariants().map((variant) => variant.id));
       for (const id of Object.values(patch.cvDefaults)) {

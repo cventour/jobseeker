@@ -155,6 +155,35 @@ describe("slice C people and CVs", () => {
     }
   });
 
+  it("rejects a Claude model saved for OpenAI", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    const server = createApiServer(runtime);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/v1/settings`, {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${runtime.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          localOnly: false,
+          taskModels: {
+            cvFit: { provider: "openai", model: "claude-sonnet-4", tier: "strong" },
+          },
+        }),
+      });
+      expect(response.status).toBe(400);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
+      cleanup();
+    }
+  });
+
   it("rejects unknown CV ids in cvDefaults", async () => {
     const { runtime, cleanup } = tempRuntime();
     const server = createApiServer(runtime);

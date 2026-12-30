@@ -6,20 +6,34 @@ import { canPickFolder, pickFolder } from "../lib/folder";
 
 const STEPS = ["Profile", "AI provider", "Gmail & Calendar", "Your data"];
 const CLOUD = [
-  { id: "anthropic", label: "Anthropic", provider: "anthropic", baseUrl: "" },
-  { id: "openai", label: "OpenAI", provider: "openai", baseUrl: "" },
-  { id: "xai", label: "xAI", provider: "openai-compatible", baseUrl: "https://api.x.ai/v1" },
+  {
+    id: "anthropic",
+    label: "Anthropic",
+    provider: "anthropic",
+    baseUrl: "",
+    model: "claude-sonnet-4",
+  },
+  { id: "openai", label: "OpenAI", provider: "openai", baseUrl: "", model: "gpt-4.1" },
+  {
+    id: "xai",
+    label: "xAI",
+    provider: "openai-compatible",
+    baseUrl: "https://api.x.ai/v1",
+    model: "grok-3",
+  },
   {
     id: "google",
     label: "Google",
     provider: "openai-compatible",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.0-flash",
   },
   {
     id: "openrouter",
     label: "OpenRouter",
     provider: "openai-compatible",
     baseUrl: "https://openrouter.ai/api/v1",
+    model: "openai/gpt-4.1",
   },
 ] as const;
 
@@ -338,7 +352,7 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
               className={!localOnly ? "card choice active" : "card choice"}
               onClick={() => {
                 setLocalOnly(false);
-                setModel("claude-sonnet-4");
+                setModel(cloud.model);
               }}
             >
               <h2>Cloud provider</h2>
@@ -384,7 +398,12 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
                 Provider
                 <select
                   value={cloudId}
-                  onChange={(event) => setCloudId(event.target.value as typeof cloudId)}
+                  onChange={(event) => {
+                    const next = event.target.value as typeof cloudId;
+                    const choice = CLOUD.find((item) => item.id === next) ?? CLOUD[0];
+                    setCloudId(next);
+                    setModel(choice.model);
+                  }}
                 >
                   {CLOUD.map((item) => (
                     <option key={item.id} value={item.id}>

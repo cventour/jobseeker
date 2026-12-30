@@ -99,6 +99,14 @@ export function saveSettings(store: JobStore, settings: AppSettings): AppSetting
   return settings;
 }
 
+export function modelMatchesProvider(provider: string, model: string): boolean {
+  const name = model.trim().toLowerCase();
+  if (!name) return false;
+  if (provider === "anthropic") return name.startsWith("claude");
+  if (provider === "openai") return !name.startsWith("claude");
+  return true;
+}
+
 export function applySettingsPatch(store: JobStore, patch: SettingsPatch): AppSettings {
   const current = loadSettings(store);
   const next: AppSettings = {

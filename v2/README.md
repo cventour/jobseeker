@@ -80,6 +80,10 @@ Sweeps use the browser already installed on the machine: Microsoft Edge on Windo
 
 ## Desktop cold start
 
+kiosk1 r11 measured `8096d29`, before the sidecar was started ahead of WebView2. On that build, setup finished at 4.95 to 12.00 s across five launches and at 19.08 s on the first launch after a reboot. The daemon became healthy 2 to 8 s after the web view, and Today became interactive at 9.3 to 18.6 s, or 31.85 s after the reboot. The setup marker on that build was written after Tauri had already created the WebView2 window, so those setup times include window creation.
+
+The sidecar is a copy of the Node binary, about 122 MB on Linux. The daemon bundle is about 1.0 MB. This Linux environment cannot run Windows Defender, so the with-exclusion and without-exclusion comparison still has to be done on kiosk1. The shell now writes `startup-entry-ms` at process entry, before Tauri starts, and rewrites every startup marker on each launch.
+
 Windows CI on `8469386` reached the first interactive screen in 6836 ms. The split was: daemon healthy at 534 ms, setup began at 6651 ms, setup finished at 6660 ms, the web view loaded at 6742 ms, and Today became interactive at 6836 ms. The sidecar is ready in about half a second. The remaining time is WebView2 window creation on the GitHub Windows runner, which happens before the setup hook. After that hook starts, Today is interactive in 185 ms.
 
 The 3000 ms target is for a real Windows machine. The runner gate is a regression guard: it fails if first-interactive time exceeds twice the `8469386` runner baseline of 6836 ms, which is 13672 ms. The real-machine number is the Windows VM measurement and is recorded separately when that run is available.
