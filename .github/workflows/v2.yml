@@ -138,3 +138,14 @@ jobs:
           if (-not $installer) { throw "NSIS installer was not built" }
           Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait
           node scripts/smoke-packaged-daemon.mjs --installed
+      - name: Measure cold start to the first interactive screen
+        shell: pwsh
+        working-directory: v2
+        run: |
+          $exe = @(
+            "$env:LOCALAPPDATA\JobSeeker\jobseeker.exe",
+            "$env:LOCALAPPDATA\Programs\JobSeeker\jobseeker.exe",
+            "C:\Program Files\JobSeeker\jobseeker.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw "Installed jobseeker.exe was not found" }
+          node scripts/measure-startup.mjs --exe $exe

@@ -27,6 +27,27 @@ export default tseslint.config(
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
       ],
       "@typescript-eslint/consistent-type-imports": "error",
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "confirm",
+          message: "Use an in-app modal. Native dialogs are unreliable in the desktop WebView.",
+        },
+        {
+          name: "alert",
+          message: "Use an in-app modal. Native dialogs are unreliable in the desktop WebView.",
+        },
+        {
+          name: "prompt",
+          message: "Use an in-app field. Native dialogs are unreliable in the desktop WebView.",
+        },
+      ],
+      "no-restricted-properties": [
+        "error",
+        { object: "window", property: "confirm", message: "Use an in-app modal." },
+        { object: "window", property: "alert", message: "Use an in-app modal." },
+        { object: "window", property: "prompt", message: "Use an in-app field." },
+      ],
     },
   },
 );

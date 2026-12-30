@@ -68,7 +68,7 @@ Gmail and Calendar use your own Google Cloud OAuth client. In Google Cloud Conso
 
 The sign-in redirect is a loopback address on `127.0.0.1`. Tokens are stored in the OS keychain. Disconnect revokes the token at Google when possible, then deletes it locally. JobSeeker never sends mail or edits calendar events.
 
-Data stays on this device except calls to the AI provider you choose, and those are redacted. Redaction cannot guarantee removing every identifying detail.
+Data stays on this device except calls to the AI provider you choose, which are redacted unless you turn redaction off for that provider. Redaction cannot guarantee removing every identifying detail.
 
 ## Browser sweeps and the daily run
 
@@ -80,7 +80,7 @@ Sweeps use the browser already installed on the machine: Microsoft Edge on Windo
 
 ## Desktop memory
 
-The Windows idle target is 420 MB on Today, including the shell, WebView2, and the daemon. Measurements and the reason 300 MB is not realistic with WebView2 are in [MEMORY.md](MEMORY.md).
+The Windows idle target is 300 MB on Today, including the shell, WebView2, and the daemon. The Windows VM measured 229 MB on `381e8e0`. Details are in [MEMORY.md](MEMORY.md).
 
 ## Tests
 
