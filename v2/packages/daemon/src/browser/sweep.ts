@@ -3,12 +3,15 @@ import { chromium, type BrowserContext } from "playwright";
 import { normalizeId } from "@jobseeker/core";
 import type { JobStore } from "../db/store.js";
 import type { AppSettings } from "../settings.js";
-import { adapterFor, type SweptRole } from "./adapters.js";
+import { adapterFor, MAX_PAGES_PER_SWEEP, type PageError, type SweptRole } from "./adapters.js";
+import { installReadOnlyGuard } from "./guard.js";
+import { assertSweepUrl, type HostPolicy } from "./hosts.js";
 
 export interface SweepResult {
   stored: number;
   skipped: number;
   roles: SweptRole[];
+  errors: PageError[];
 }
 
 function chromePath(): string | undefined {
@@ -30,6 +33,7 @@ export async function openBrowserProfile(
   return chromium.launchPersistentContext(profileDir, {
     headless: !headed,
     executablePath,
+    acceptDownloads: false,
     args: ["--disable-dev-shm-usage"],
   });
 }
@@ -48,16 +52,50 @@ export async function sweepBoards(input: {
   settings: AppSettings;
   profileDir: string;
   urls?: string[];
+  policy?: HostPolicy;
+  paceMs?: number;
 }): Promise<SweepResult> {
   const urls = input.urls ?? sweepTargets(input.settings);
-  if (urls.length === 0) return { stored: 0, skipped: 0, roles: [] };
+  if (urls.length === 0) return { stored: 0, skipped: 0, roles: [], errors: [] };
+  const allowedHosts = new Set<string>();
+  for (const url of urls) {
+    const parsed = new URL(url);
+    allowedHosts.add(parsed.hostname.toLowerCase());
+    if (!input.policy?.allowPrivateHosts) {
+      await assertSweepUrl(url, url, input.policy);
+    }
+  }
   const context = await openBrowserProfile(input.profileDir, false);
+  await installReadOnlyGuard(context, allowedHosts);
   const page = context.pages()[0] ?? (await context.newPage());
   const roles: SweptRole[] = [];
+  const errors: PageError[] = [];
+  const pagesLeft = { count: MAX_PAGES_PER_SWEEP };
   try {
     for (const url of urls) {
-      const found = await adapterFor(url).read(page, url);
-      roles.push(...found);
+      if (pagesLeft.count <= 0) break;
+      try {
+        const found = await adapterFor(url).read(page, url, {
+          policy: input.policy,
+          paceMs: input.paceMs,
+          pagesLeft,
+          allowedHosts,
+        });
+        roles.push(...found.roles);
+        errors.push(...found.errors);
+        for (const role of found.roles) {
+          try {
+            allowedHosts.add(new URL(role.url).hostname.toLowerCase());
+          } catch {
+            // Role URLs that are not absolute are ignored by the guard.
+          }
+        }
+      } catch (error) {
+        errors.push({
+          url,
+          error: error instanceof Error ? error.message : "Sweep failed",
+        });
+      }
     }
   } finally {
     await context.close();
@@ -83,5 +121,5 @@ export async function sweepBoards(input: {
     });
     stored += 1;
   }
-  return { stored, skipped, roles };
+  return { stored, skipped, roles, errors };
 }

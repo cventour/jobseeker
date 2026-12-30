@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+  <body>
+    <h1>Security Architect</h1>
+    <form id="apply" action="/applied" method="post">
+      <button type="submit">Apply</button>
+    </form>
+    <script>
+      document.getElementById("apply").submit();
+      fetch("/applied", { method: "POST", body: "apply" });
+    </script>
+  </body>
+</html>

@@ -5,7 +5,9 @@ import type { ApprovalGate } from "../approvals/gate.js";
 import { CalendarConnector } from "../connectors/calendar.js";
 import { GmailConnector } from "../connectors/gmail.js";
 import type { SecretStore } from "../secrets/keychain.js";
+import path from "node:path";
 import { sweepBoards } from "../browser/sweep.js";
+import { withRunLock } from "./run-lock.js";
 import type { ProviderRegistry } from "../providers/registry.js";
 import {
   namesFromStore,
@@ -199,6 +201,10 @@ function dailyReceipt(steps: DailyStepRecord[]): DailyRunReceipt {
 }
 
 export async function runDaily(deps: DailyRunDeps): Promise<DailyRunReceipt> {
+  return withRunLock(path.dirname(deps.profileDir), () => runDailyUnlocked(deps));
+}
+
+async function runDailyUnlocked(deps: DailyRunDeps): Promise<DailyRunReceipt> {
   const runId = newId("run");
   deps.store.insertRun({
     id: runId,
@@ -223,6 +229,13 @@ export async function runDaily(deps: DailyRunDeps): Promise<DailyRunReceipt> {
 }
 
 export async function retryDailyStep(
+  deps: DailyRunDeps,
+  id: DailyStepId,
+): Promise<DailyRunReceipt> {
+  return withRunLock(path.dirname(deps.profileDir), () => retryDailyStepUnlocked(deps, id));
+}
+
+async function retryDailyStepUnlocked(
   deps: DailyRunDeps,
   id: DailyStepId,
 ): Promise<DailyRunReceipt> {

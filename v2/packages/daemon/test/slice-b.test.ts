@@ -19,6 +19,7 @@ async function serveFixtures(): Promise<{ base: string; close: () => Promise<voi
       res.end();
       return;
     }
+    if (req.url === "/jobs/hang") return;
     const file =
       req.url === "/linkedin-jobs"
         ? "linkedin-jobs.html"
@@ -26,7 +27,15 @@ async function serveFixtures(): Promise<{ base: string; close: () => Promise<voi
           ? "careers.html"
           : req.url === "/jobs/architect"
             ? "careers-job.html"
-            : "";
+            : req.url === "/careers-plain"
+              ? "careers-plain.html"
+              : req.url === "/jobs/plain"
+                ? "careers-plain-job.html"
+                : req.url === "/write-attempt"
+                  ? "write-attempt.html"
+                  : req.url === "/careers-partial"
+                    ? "careers-partial.html"
+                    : "";
     if (!file) {
       res.writeHead(404);
       res.end("missing");
@@ -49,7 +58,7 @@ async function serveFixtures(): Promise<{ base: string; close: () => Promise<voi
 }
 
 describe("browser sweeps", () => {
-  it("reads LinkedIn Jobs and a careers page without applying", async () => {
+  it("reads LinkedIn Jobs and a careers page without applying", { timeout: 30000 }, async () => {
     const site = await serveFixtures();
     const { runtime, cleanup } = tempRuntime();
     try {
@@ -58,6 +67,8 @@ describe("browser sweeps", () => {
         settings: applySettingsPatch(runtime.store, {}),
         profileDir: runtime.paths.browserProfileDir,
         urls: [`${site.base}/linkedin-jobs`, `${site.base}/careers`],
+        policy: { allowPrivateHosts: true },
+        paceMs: 0,
       });
       expect(result.stored).toBe(2);
       expect(
@@ -67,6 +78,64 @@ describe("browser sweeps", () => {
           .sort(),
       ).toEqual(["Principal Architect", "Security Architect"]);
       expect(runtime.store.listApprovals()).toHaveLength(0);
+      expect(site.applied()).toBe(0);
+    } finally {
+      cleanup();
+      await site.close();
+    }
+  });
+});
+
+describe("sweep safety", () => {
+  it(
+    "keeps earlier roles when a later job page fails, and reads JSON-LD",
+    { timeout: 30000 },
+    async () => {
+      const site = await serveFixtures();
+      const { runtime, cleanup } = tempRuntime();
+      try {
+        const partial = await sweepBoards({
+          store: runtime.store,
+          settings: applySettingsPatch(runtime.store, {}),
+          profileDir: runtime.paths.browserProfileDir,
+          urls: [`${site.base}/careers-partial`],
+          policy: { allowPrivateHosts: true },
+          paceMs: 0,
+        });
+        expect(partial.roles.some((role) => role.title === "Principal Architect")).toBe(true);
+        expect(partial.errors.length).toBeGreaterThan(0);
+
+        const plain = await sweepBoards({
+          store: runtime.store,
+          settings: applySettingsPatch(runtime.store, {}),
+          profileDir: runtime.paths.browserProfileDir,
+          urls: [`${site.base}/careers-plain`],
+          policy: { allowPrivateHosts: true },
+          paceMs: 0,
+        });
+        expect(
+          plain.roles.some((role) => role.company === "Helios" && role.location === "Dubai"),
+        ).toBe(true);
+        expect(plain.errors.some((item) => item.url.includes("evil.example"))).toBe(true);
+      } finally {
+        cleanup();
+        await site.close();
+      }
+    },
+  );
+
+  it("blocks form posts and fetch writes during a sweep", { timeout: 30000 }, async () => {
+    const site = await serveFixtures();
+    const { runtime, cleanup } = tempRuntime();
+    try {
+      await sweepBoards({
+        store: runtime.store,
+        settings: applySettingsPatch(runtime.store, {}),
+        profileDir: runtime.paths.browserProfileDir,
+        urls: [`${site.base}/write-attempt`],
+        policy: { allowPrivateHosts: true },
+        paceMs: 0,
+      });
       expect(site.applied()).toBe(0);
     } finally {
       cleanup();
@@ -91,7 +160,7 @@ describe("daily run", () => {
         gate: runtime.gate,
         registry: runtime.registry,
         profileDir: runtime.paths.browserProfileDir,
-        sweep: async () => ({ stored: 0, skipped: 0, roles: [] }),
+        sweep: async () => ({ stored: 0, skipped: 0, roles: [], errors: [] }),
       });
       expect(receipt.steps.map((step) => step.id)).toEqual([
         "sync",
@@ -118,7 +187,7 @@ describe("daily run", () => {
           gate: runtime.gate,
           registry: runtime.registry,
           profileDir: runtime.paths.browserProfileDir,
-          sweep: async () => ({ stored: 0, skipped: 0, roles: [] }),
+          sweep: async () => ({ stored: 0, skipped: 0, roles: [], errors: [] }),
         },
         "sweep",
       );

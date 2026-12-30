@@ -86,6 +86,8 @@ describe("reversible redaction", () => {
     const source = "Villa 12, Al Barsha 2, Dubai";
     const redacted = redactPersonalDetails(source);
     expect(redacted.text).not.toContain("Al Barsha 2, Dubai");
+    const withoutNumber = redactPersonalDetails("Al Barsha, Dubai");
+    expect(withoutNumber.text).not.toContain("Al Barsha, Dubai");
     expect(redacted.text).not.toContain("Villa 12");
     expect(restorePersonalDetails(redacted.text, redacted.map)).toBe(source);
   });

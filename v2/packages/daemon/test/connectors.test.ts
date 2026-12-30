@@ -220,6 +220,7 @@ describe("Gmail and Calendar fixture sync", () => {
       expect(first.stored).toBe(1);
       expect(runtime.store.getSetting("gmailHistoryId") ?? "").toBe("");
       expect(runtime.store.getSetting("gmailBackfillPageToken")).toBe("page-2");
+      expect(runtime.store.getSetting("gmailHistoryId") ?? "").toBe("");
       const second = await gmail.sync();
       expect(second.stored).toBe(1);
       expect(runtime.store.getSetting("gmailBackfillPageToken") ?? "").toBe("");
