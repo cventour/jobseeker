@@ -1,0 +1,18 @@
+[package]
+name = "jobseeker"
+version = "2.0.0"
+description = "JobSeeker 2.0 desktop shell"
+authors = ["Christos Ventouris"]
+edition = "2021"
+
+[lib]
+name = "jobseeker_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

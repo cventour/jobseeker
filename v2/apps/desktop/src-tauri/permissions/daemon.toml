@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-daemon-connection"
+description = "Read the local daemon URL and per-install token."
+commands.allow = ["daemon_connection"]

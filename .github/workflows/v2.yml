@@ -1,0 +1,63 @@
+# JobSeeker 2.0 foundation. v0.7 tests stay in tests.yml and are not changed here.
+name: v2
+
+on:
+  push:
+    branches: [main, "cursor/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:daemon
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux-style deps (macOS/Windows skip)
+        if: runner.os == 'Linux'
+        run: echo skip
+      - name: macOS Tauri prerequisites
+        if: runner.os == 'macOS'
+        run: echo "Xcode CLT is preinstalled on GitHub macOS runners"
+      - name: Windows Tauri prerequisites
+        if: runner.os == 'Windows'
+        run: echo "WebView2 is preinstalled on GitHub windows-latest runners"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:daemon
+      - run: npm run build -w @jobseeker/desktop
+      - name: Build Tauri app
+        working-directory: v2/apps/desktop
+        run: npm run tauri build -- --debug --no-bundle
+        env:
+          CI: true

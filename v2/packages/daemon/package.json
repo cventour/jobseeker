@@ -1,0 +1,24 @@
+{
+  "name": "@jobseeker/daemon",
+  "version": "2.0.0-phase1",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "jobseeker": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli.ts daemon",
+    "seed": "tsx src/cli.ts seed",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@jobseeker/core": "*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "^4.21.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -297,7 +297,28 @@ npm run audit        # a plain-text health check of your whole pipeline
 npm run schedule -- 09:00   # move the daily run (--show / --remove)
 ```
 
+## JobSeeker 2.0 (Phase 1, in progress)
+
+A clean rebuild lives in [`v2/`](v2/). It does not replace or change the v0.7 runtime above.
+v2 is a local daemon + CLI + Tauri desktop shell: SQLite with a Markdown mirror, multi-provider
+models, and the same rule that nothing is sent or applied without your approval.
+
+To run it on a Mac or Windows PC, install Node 22.13+ and (for the desktop window) Rust, then:
+
+```bash
+cd v2
+npm install
+npm run build:daemon
+npm run dev:daemon
+```
+
+In a second terminal: `npm run dev:desktop`, then open the UI with the token from
+`~/.jobseeker-v2/daemon.token` (macOS) or `%USERPROFILE%\.jobseeker-v2\daemon.token` (Windows).
+Desktop shell: `npm run tauri -w @jobseeker/desktop -- dev`. Details: [`v2/README.md`](v2/README.md)
+and [`v2/ARCHITECTURE.md`](v2/ARCHITECTURE.md).
+
 ## Documentation
+
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — **how it works, and why** (start here if you are technical)
 - [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) — what the system must do, and the constraints behind it

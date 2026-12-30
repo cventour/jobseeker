@@ -1,0 +1,39 @@
+{
+  "name": "jobseeker-v2",
+  "version": "2.0.0-phase1",
+  "private": true,
+  "type": "module",
+  "description": "JobSeeker 2.0 foundation: local daemon, CLI, and Tauri desktop app.",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @jobseeker/core && npm run build -w @jobseeker/daemon && npm run build -w @jobseeker/desktop",
+    "build:daemon": "npm run build -w @jobseeker/core && npm run build -w @jobseeker/daemon",
+    "dev:daemon": "npm run dev -w @jobseeker/daemon",
+    "dev:desktop": "npm run dev -w @jobseeker/desktop",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run build -w @jobseeker/core && npm run typecheck -w @jobseeker/core && npm run typecheck -w @jobseeker/daemon && npm run typecheck -w @jobseeker/desktop",
+    "test": "npm run test -w @jobseeker/daemon",
+    "tauri": "npm run tauri -w @jobseeker/desktop",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^24.10.1",
+    "eslint": "^9.39.1",
+    "eslint-config-prettier": "^10.1.8",
+    "globals": "^16.5.0",
+    "prettier": "^3.7.4",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.1",
+    "vitest": "^5.1.2"
+  }
+}

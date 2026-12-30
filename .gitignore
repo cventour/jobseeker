@@ -2,6 +2,13 @@ node_modules/
 .env*
 .DS_Store
 
+# JobSeeker 2.0 local build output
+v2/node_modules/
+v2/**/dist/
+v2/**/node_modules/
+v2/apps/desktop/src-tauri/target/
+v2/apps/desktop/src-tauri/gen/
+
 # Local secrets & datastore — never commit
 .data/
 .jobseeker.json
