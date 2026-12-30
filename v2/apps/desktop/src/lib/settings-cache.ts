@@ -10,6 +10,10 @@ export interface SettingsPayload {
     googleClientId: string;
     careersUrls: string[];
     linkedinUrls: string[];
+    whatsappDigestEnabled?: boolean;
+    whatsappChats?: string[];
+    whatsappExportDir?: string;
+    whatsappConsentAt?: string;
   };
   secretsBackend: string;
 }

@@ -478,6 +478,46 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   if (method === "GET" && url.pathname === "/v1/search") {
     return store.search(url.searchParams.get("q") ?? "");
   }
+  if (method === "POST" && url.pathname === "/v1/channels/linkedin/check") {
+    const { checkLinkedInMessages, rememberChannelCheck } = await import("../channels/check.js");
+    const result = await checkLinkedInMessages({
+      store,
+      profileDir: runtime.paths.browserProfileDir,
+    });
+    rememberChannelCheck(store, result);
+    return result;
+  }
+  if (method === "POST" && url.pathname === "/v1/channels/whatsapp/preview") {
+    const { previewWhatsAppChats } = await import("../channels/check.js");
+    return previewWhatsAppChats({
+      settings: loadSettings(store),
+      profileDir: runtime.paths.browserProfileDir,
+    });
+  }
+  if (method === "POST" && url.pathname === "/v1/channels/whatsapp/consent") {
+    const body = (await readBody(req)) as { chats?: unknown; exportDir?: unknown };
+    if (!Array.isArray(body.chats) || body.chats.some((chat) => typeof chat !== "string")) {
+      throw badRequest("Choose the WhatsApp chats to read");
+    }
+    const chats = body.chats.map((chat) => String(chat).trim()).filter(Boolean);
+    if (chats.length === 0) throw badRequest("Choose at least one WhatsApp chat");
+    return applySettingsPatch(store, {
+      whatsappDigestEnabled: true,
+      whatsappChats: chats,
+      whatsappExportDir: typeof body.exportDir === "string" ? body.exportDir : undefined,
+      whatsappConsentAt: new Date().toISOString(),
+    });
+  }
+  if (method === "POST" && url.pathname === "/v1/channels/whatsapp/check") {
+    const { checkWhatsAppDigest, rememberChannelCheck } = await import("../channels/check.js");
+    const result = await checkWhatsAppDigest({
+      store,
+      settings: loadSettings(store),
+      profileDir: runtime.paths.browserProfileDir,
+    });
+    rememberChannelCheck(store, result);
+    return result;
+  }
   if (method === "GET" && url.pathname === "/v1/connectors") {
     return Promise.all(
       defaultConnectors({
@@ -802,11 +842,13 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     if (
       body.step !== "sync" &&
       body.step !== "sweep" &&
+      body.step !== "linkedin" &&
+      body.step !== "whatsapp" &&
       body.step !== "fit" &&
       body.step !== "brief" &&
       body.step !== "drafts"
     ) {
-      throw badRequest("Retry step must be sync, sweep, fit, brief, or drafts");
+      throw badRequest("Retry step must be sync, sweep, linkedin, whatsapp, fit, brief, or drafts");
     }
     return retryDailyStep(
       {

@@ -76,7 +76,13 @@ Job boards are read through a Playwright persistent profile in `~/.jobseeker-v2/
 
 Sweeps use the browser already installed on the machine: Microsoft Edge on Windows, and Google Chrome on macOS and Linux. JobSeeker does not download Chromium. If that browser is missing, Settings shows **Install a browser for job-board sweeps**, and the rest of the app still starts. Playwright is loaded only when a sweep or the sign-in window starts, so a browser problem cannot stop the daemon.
 
-`jobseeker run` syncs Gmail and Calendar, sweeps LinkedIn Jobs and configured careers pages, scores new roles, writes the morning brief, and queues drafts in Approvals. A failed connector does not stop later steps. Retry one step with `jobseeker run --retry sweep`. Set `dailyRunAt` to `HH:MM` in Settings to schedule the same run.
+`jobseeker run` syncs Gmail and Calendar, sweeps LinkedIn Jobs and configured careers pages, reads LinkedIn message previews, optionally reads the WhatsApp chats you selected, scores new roles, writes the morning brief, and queues drafts in Approvals. A failed connector does not stop later steps. Retry one step with `jobseeker run --retry sweep`. Set `dailyRunAt` to `HH:MM` in Settings to schedule the same run.
+
+LinkedIn messages are read from the inbox list in the same browser profile. JobSeeker does not open a thread, reply, connect, or send. WhatsApp digest is off by default. Turn it on only after the consent screen lists the chats that will be read, either from WhatsApp Web or from a chat export folder.
+
+## Moving from v0.7
+
+`jobseeker import-v07 <data-dir>` still imports the v0.7 Markdown tables. v2 does not use the Chrome extension or the AppleScript bridge. Sign in to LinkedIn and WhatsApp once in the JobSeeker browser profile from Settings. The extension is no longer needed.
 
 ## Desktop cold start
 

@@ -184,6 +184,8 @@ describe("daily run", () => {
       expect(receipt.steps.map((step) => step.id)).toEqual([
         "sync",
         "sweep",
+        "linkedin",
+        "whatsapp",
         "fit",
         "brief",
         "drafts",

@@ -62,6 +62,10 @@ export function SettingsPage({
   const [secretError, setSecretError] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [sweepError, setSweepError] = useState<string | null>(null);
+  const [channelError, setChannelError] = useState<string | null>(null);
+  const [whatsappExportDir, setWhatsappExportDir] = useState("");
+  const [whatsappChoices, setWhatsappChoices] = useState<string[]>([]);
+  const [whatsappSelected, setWhatsappSelected] = useState<string[]>([]);
   const [pendingRedactionOff, setPendingRedactionOff] = useState<string | null>(null);
   const desktopPicker = "__TAURI_INTERNALS__" in window;
 
@@ -87,6 +91,8 @@ export function SettingsPage({
     rememberSettings(payload);
     setData(payload);
     setClientId(payload.settings.googleClientId ?? "");
+    setWhatsappExportDir(payload.settings.whatsappExportDir ?? "");
+    setWhatsappSelected(payload.settings.whatsappChats ?? []);
   };
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
@@ -758,6 +764,108 @@ export function SettingsPage({
           Add sweep target
         </button>
         {sweepError ? <p className="banner error">{sweepError}</p> : null}
+        <h3>LinkedIn messages</h3>
+        <p className="muted">
+          Reads inbox previews only. JobSeeker does not open a thread, reply, or mark messages read
+          where that can be avoided.
+        </p>
+        {connectors.find((item) => item.id === "linkedin")?.detail ? (
+          <p>{connectors.find((item) => item.id === "linkedin")?.detail}</p>
+        ) : null}
+        <button
+          className="btn ghost"
+          onClick={() =>
+            void api<{ detail: string }>("/v1/channels/linkedin/check", { method: "POST" })
+              .then((result) => {
+                setChannelError(null);
+                setSaved(result.detail);
+                return api<typeof connectors>("/v1/connectors").then(setConnectors);
+              })
+              .catch((err: unknown) =>
+                setChannelError(errorMessage(err, "Could not check LinkedIn messages")),
+              )
+          }
+        >
+          Check LinkedIn messages
+        </button>
+        <h3>WhatsApp digest</h3>
+        <p className="muted">
+          Off by default. JobSeeker reads only the chats you select, from WhatsApp Web or an export
+          folder. It never sends a message.
+        </p>
+        <label className="field">
+          WhatsApp export folder
+          <input
+            value={whatsappExportDir}
+            onChange={(event) => setWhatsappExportDir(event.target.value)}
+            placeholder="Optional folder of WhatsApp chat exports"
+          />
+        </label>
+        <button
+          className="btn ghost"
+          onClick={() =>
+            void api("/v1/settings", {
+              method: "PUT",
+              body: JSON.stringify({ whatsappExportDir }),
+            })
+              .then(() =>
+                api<{ chats: string[]; detail: string }>("/v1/channels/whatsapp/preview", {
+                  method: "POST",
+                }),
+              )
+              .then((preview) => {
+                setWhatsappChoices(preview.chats);
+                setChannelError(null);
+                setSaved(preview.detail);
+              })
+              .catch((err: unknown) =>
+                setChannelError(errorMessage(err, "Could not list WhatsApp chats")),
+              )
+          }
+        >
+          List chats for consent
+        </button>
+        {whatsappChoices.length ? (
+          <fieldset className="stack">
+            <legend>Chats JobSeeker may read</legend>
+            {whatsappChoices.map((chat) => (
+              <label key={chat} className="field">
+                <input
+                  type="checkbox"
+                  checked={whatsappSelected.includes(chat)}
+                  onChange={(event) =>
+                    setWhatsappSelected((current) =>
+                      event.target.checked
+                        ? [...current, chat]
+                        : current.filter((item) => item !== chat),
+                    )
+                  }
+                />
+                {chat}
+              </label>
+            ))}
+            <button
+              className="btn primary"
+              onClick={() =>
+                void api("/v1/channels/whatsapp/consent", {
+                  method: "POST",
+                  body: JSON.stringify({ chats: whatsappSelected, exportDir: whatsappExportDir }),
+                })
+                  .then(() => {
+                    setChannelError(null);
+                    setSaved("WhatsApp consent saved. Only the selected chats will be read.");
+                    return load();
+                  })
+                  .catch((err: unknown) =>
+                    setChannelError(errorMessage(err, "Could not save WhatsApp consent")),
+                  )
+              }
+            >
+              Confirm consent for selected chats
+            </button>
+          </fieldset>
+        ) : null}
+        {channelError ? <p className="banner error">{channelError}</p> : null}
         <p className="muted">
           Data stays on this device except calls to the AI provider you choose, which are redacted
           unless you turn redaction off for that provider.

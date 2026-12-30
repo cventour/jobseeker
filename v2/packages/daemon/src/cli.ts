@@ -311,7 +311,7 @@ async function main(): Promise<void> {
   jobseeker roles
   jobseeker role <id>
   jobseeker review <id>
-  jobseeker run [--retry sync|sweep|fit|brief|drafts]
+  jobseeker run [--retry sync|sweep|linkedin|whatsapp|fit|brief|drafts]
   jobseeker browser
   jobseeker brief
   jobseeker approvals

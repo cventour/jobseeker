@@ -21,7 +21,15 @@ import { loadSettings, type AppSettings } from "../settings.js";
 import { reviewCvFit } from "./cv-fit.js";
 import { runMorningBrief } from "./morning-brief.js";
 
-export const DAILY_STEPS = ["sync", "sweep", "fit", "brief", "drafts"] as const;
+export const DAILY_STEPS = [
+  "sync",
+  "sweep",
+  "linkedin",
+  "whatsapp",
+  "fit",
+  "brief",
+  "drafts",
+] as const;
 export type DailyStepId = (typeof DAILY_STEPS)[number];
 
 export interface DailyStepRecord {
@@ -228,6 +236,41 @@ export async function runDailyStep(deps: DailyRunDeps, id: DailyStepId): Promise
         null,
         Date.now() - started,
         error instanceof Error ? error.message : "Sweep failed",
+      );
+    }
+  }
+  if (id === "linkedin" || id === "whatsapp") {
+    const started = Date.now();
+    try {
+      const channels = await import("../channels/check.js");
+      const result =
+        id === "linkedin"
+          ? await channels.checkLinkedInMessages({
+              store: deps.store,
+              profileDir: deps.profileDir,
+            })
+          : await channels.checkWhatsAppDigest({
+              store: deps.store,
+              settings,
+              profileDir: deps.profileDir,
+            });
+      channels.rememberChannelCheck(deps.store, result);
+      const status =
+        result.status === "ok" ? "ok" : result.status === "skipped" ? "skipped" : "failed";
+      return step(
+        id,
+        status,
+        result,
+        Date.now() - started,
+        status === "failed" ? result.detail : null,
+      );
+    } catch (error) {
+      return step(
+        id,
+        "failed",
+        null,
+        Date.now() - started,
+        error instanceof Error ? error.message : "Channel check failed",
       );
     }
   }

@@ -44,6 +44,14 @@ export async function runMorningBrief(
     roles: store.listRoles().slice(0, 8),
     applications: store.listApplications().slice(0, 8),
     approvals: store.listApprovals().filter((a) => a.status === "pending"),
+    conversations: store
+      .listConversations()
+      .slice(0, 8)
+      .map((conversation) => ({
+        channel: conversation.channel,
+        subject: conversation.subject,
+        unread: conversation.unread,
+      })),
   };
 
   let result: MorningBriefResult;

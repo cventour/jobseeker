@@ -26,6 +26,10 @@ export interface AppSettings {
   jobSearchQuery: string;
   careersUrls: string[];
   linkedinUrls: string[];
+  whatsappDigestEnabled: boolean;
+  whatsappChats: string[];
+  whatsappExportDir: string;
+  whatsappConsentAt: string;
   onboardingComplete: boolean;
   targetRoles: string;
   cvDefaults: Record<string, string>;
@@ -48,6 +52,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   jobSearchQuery: "",
   careersUrls: [],
   linkedinUrls: [],
+  whatsappDigestEnabled: false,
+  whatsappChats: [],
+  whatsappExportDir: "",
+  whatsappConsentAt: "",
   onboardingComplete: false,
   targetRoles: "",
   cvDefaults: {},

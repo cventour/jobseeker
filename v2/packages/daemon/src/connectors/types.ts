@@ -44,6 +44,37 @@ export class StubConnector implements ChannelConnector {
   }
 }
 
+function channelStatus(
+  store: JobStore | undefined,
+  id: "linkedin" | "whatsapp",
+  label: string,
+): ChannelConnector {
+  return {
+    id,
+    label,
+    async status() {
+      const raw = store?.getSetting(`lastChannel:${id}`);
+      const last = raw ? (JSON.parse(raw) as { status?: string; detail?: string }) : null;
+      const login = last?.status === "login";
+      return {
+        id,
+        label,
+        connected: last?.status === "ok",
+        stubbed: false,
+        detail: login
+          ? (last?.detail ?? `${label} sign-in is required.`)
+          : (last?.detail ??
+            (id === "whatsapp"
+              ? "WhatsApp digest is off until you turn it on and choose chats."
+              : "LinkedIn messages are read from the inbox list. Nothing is sent.")),
+      };
+    },
+    async sync() {
+      throw new Error(`${label} is checked during the daily run`);
+    },
+  };
+}
+
 export function defaultConnectors(runtime?: {
   store: JobStore;
   secrets: SecretStore;
@@ -59,8 +90,8 @@ export function defaultConnectors(runtime?: {
   return [
     gmail,
     calendar,
-    new StubConnector("whatsapp", "WhatsApp"),
-    new StubConnector("linkedin", "LinkedIn"),
+    channelStatus(runtime?.store, "whatsapp", "WhatsApp"),
+    channelStatus(runtime?.store, "linkedin", "LinkedIn messages"),
     new StubConnector("boards", "Job boards"),
   ];
 }
