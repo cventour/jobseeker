@@ -2,6 +2,7 @@ import type { JobStore } from "./db/store.js";
 import { loadSettings } from "./settings.js";
 
 export function todayView(store: JobStore) {
+  store.wakeDueSnoozes(new Date().toISOString().slice(0, 10));
   const settings = loadSettings(store);
   const briefRaw = store.getSetting("lastBrief");
   const brief = briefRaw ? JSON.parse(briefRaw) : null;
@@ -59,6 +60,7 @@ export function todayView(store: JobStore) {
     roles,
     otherRoles: roles.filter((role) => !featured.has(role.id)).slice(0, 2),
     pendingApprovals: store.listApprovals().filter((a) => a.status === "pending").length,
+    snoozed: store.listTasks().filter((task) => task.status === "snoozed"),
     empty: Object.values(store.counts()).every((count) => count === 0),
   };
 }

@@ -9,6 +9,12 @@ export class SqliteStore {
   constructor(file: string) {
     this.db = new DatabaseSync(file);
     this.db.exec(SCHEMA_SQL);
+    const taskColumns = this.db.prepare("PRAGMA table_info(tasks)").all() as Array<{
+      name: string;
+    }>;
+    if (!taskColumns.some((column) => column.name === "snoozed_until")) {
+      this.db.exec("ALTER TABLE tasks ADD COLUMN snoozed_until TEXT");
+    }
   }
 
   exec(sql: string): void {

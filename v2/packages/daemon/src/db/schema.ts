@@ -111,6 +111,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   related_id TEXT,
   status TEXT NOT NULL,
   detail TEXT,
+  snoozed_until TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );

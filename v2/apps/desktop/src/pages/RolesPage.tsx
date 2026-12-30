@@ -53,6 +53,8 @@ export function RolesPage({
   const [detail, setDetail] = useState<{ role: Role; fit: Fit | null } | null>(null);
   const [providerNote, setProviderNote] = useState("the selected provider");
   const [cvName, setCvName] = useState("Security Architecture CV");
+  const [reviewing, setReviewing] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   const load = async () => {
     const params = new URLSearchParams();
@@ -165,6 +167,24 @@ export function RolesPage({
               <span className="muted small">Source: {selected.source ?? "manual"}</span>
             </div>
             <p className="provider-note">CV fit review sends role and CV text to {providerNote}.</p>
+            <button
+              className="btn primary"
+              disabled={reviewing}
+              onClick={() => {
+                setReviewing(true);
+                setReviewError(null);
+                void api(`/v1/roles/${selected.id}/review`, { method: "POST" })
+                  .then(() => {
+                    onNotice(`CV fit review finished using ${providerNote}.`);
+                    return load();
+                  })
+                  .catch((err: Error) => setReviewError(err.message))
+                  .finally(() => setReviewing(false));
+              }}
+            >
+              {reviewing ? "Reviewing…" : fit ? "Run CV fit review again" : "Run CV fit review"}
+            </button>
+            {reviewError ? <p className="banner error">{reviewError}</p> : null}
 
             <div className="card match-card">
               <div className="match-score">

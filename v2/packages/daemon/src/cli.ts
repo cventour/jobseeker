@@ -4,7 +4,7 @@ import { createRuntime } from "./runtime.js";
 import { startApi, DEFAULT_PORT } from "./api/server.js";
 import { importV07 } from "./import/v07.js";
 import { seedSample } from "./seed/sample.js";
-import { todayView } from "./views.js";
+import { roleView, todayView } from "./views.js";
 import { reviewCvFit } from "./workflows/cv-fit.js";
 import { runMorningBrief } from "./workflows/morning-brief.js";
 import { loadSettings } from "./settings.js";
@@ -15,6 +15,43 @@ function arg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
   if (idx >= 0) return process.argv[idx + 1];
   return undefined;
+}
+
+function positionals(): string[] {
+  const args = process.argv.slice(3);
+  const out: string[] = [];
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "--home" || args[i] === "--port" || args[i] === "--ui") {
+      i += 1;
+      continue;
+    }
+    if (args[i]?.startsWith("--")) continue;
+    out.push(args[i]!);
+  }
+  return out;
+}
+
+function approvalsView(store: { listApprovals: () => Array<{ status: string }> }) {
+  const approvals = store.listApprovals();
+  return {
+    pending: approvals.filter((row) => row.status === "pending" || row.status === "edited"),
+    recent: approvals.filter((row) => row.status !== "pending" && row.status !== "edited"),
+  };
+}
+
+function statusView(runtime: {
+  store: { counts: () => Record<string, number> };
+  paths: { home: string };
+  secrets: { backend: string };
+}) {
+  const counts = runtime.store.counts();
+  return {
+    ok: true,
+    counts,
+    empty: Object.values(counts).every((count) => count === 0),
+    home: runtime.paths.home,
+    secretsBackend: runtime.secrets.backend,
+  };
 }
 
 async function main(): Promise<void> {
@@ -97,11 +134,11 @@ async function main(): Promise<void> {
       return;
     }
     if (cmd === "role") {
-      const id = process.argv[3];
+      const id = positionals()[0] ?? process.argv[3];
       if (!id) throw new Error("Usage: jobseeker role <id>");
       console.log(
         JSON.stringify(
-          daemon ? await daemonJson(daemon, `/v1/roles/${id}`) : runtime!.store.getRole(id),
+          daemon ? await daemonJson(daemon, `/v1/roles/${id}`) : roleView(runtime!.store, id),
           null,
           2,
         ),
@@ -150,7 +187,7 @@ async function main(): Promise<void> {
     if (cmd === "approvals") {
       console.log(
         JSON.stringify(
-          daemon ? await daemonJson(daemon, "/v1/approvals") : runtime!.store.listApprovals(),
+          daemon ? await daemonJson(daemon, "/v1/approvals") : approvalsView(runtime!.store),
           null,
           2,
         ),
@@ -175,7 +212,7 @@ async function main(): Promise<void> {
       return;
     }
     if (cmd === "search") {
-      const q = process.argv.slice(3).join(" ");
+      const q = positionals().join(" ");
       console.log(
         JSON.stringify(
           daemon
@@ -190,13 +227,7 @@ async function main(): Promise<void> {
     if (cmd === "status") {
       console.log(
         JSON.stringify(
-          daemon
-            ? await daemonJson(daemon, "/v1/status")
-            : {
-                home: runtime!.paths.home,
-                counts: runtime!.store.counts(),
-                tokenFile: runtime!.paths.tokenFile,
-              },
+          daemon ? await daemonJson(daemon, "/v1/status") : statusView(runtime!),
           null,
           2,
         ),

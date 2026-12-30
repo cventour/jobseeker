@@ -437,15 +437,18 @@ export class JobStore {
       related_id: input.related_id ?? existing?.related_id ?? null,
       status: input.status ?? existing?.status ?? "open",
       detail: input.detail ?? existing?.detail ?? null,
+      snoozed_until:
+        input.snoozed_until !== undefined ? input.snoozed_until : (existing?.snoozed_until ?? null),
       created_at: existing?.created_at ?? now,
       updated_at: now,
     };
     this.sql.run(
-      `INSERT INTO tasks(id, due_date, type, who, related_id, status, detail, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO tasks(id, due_date, type, who, related_id, status, detail, snoozed_until, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          due_date=excluded.due_date, type=excluded.type, who=excluded.who, related_id=excluded.related_id,
-         status=excluded.status, detail=excluded.detail, updated_at=excluded.updated_at`,
+         status=excluded.status, detail=excluded.detail, snoozed_until=excluded.snoozed_until,
+         updated_at=excluded.updated_at`,
       [
         row.id,
         row.due_date,
@@ -454,6 +457,7 @@ export class JobStore {
         row.related_id,
         row.status,
         row.detail,
+        row.snoozed_until,
         row.created_at,
         row.updated_at,
       ],
@@ -464,6 +468,14 @@ export class JobStore {
 
   listTasks(): TaskRow[] {
     return this.sql.all<TaskRow>("SELECT * FROM tasks ORDER BY due_date");
+  }
+
+  wakeDueSnoozes(today: string): void {
+    for (const task of this.listTasks()) {
+      if (task.status === "snoozed" && task.snoozed_until && task.snoozed_until <= today) {
+        this.upsertTask({ ...task, status: "open", snoozed_until: null });
+      }
+    }
   }
 
   insertApproval(row: ApprovalRow): ApprovalRow {

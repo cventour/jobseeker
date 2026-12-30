@@ -64,7 +64,9 @@ export function loadSettings(store: JobStore): AppSettings {
 
 export function saveSettings(store: JobStore, settings: AppSettings): AppSettings {
   store.setSetting(SETTINGS_KEY, JSON.stringify(settings));
-  store.setProfile({ display_name: settings.displayName });
+  if (settings.displayName) {
+    store.setProfile({ display_name: settings.displayName });
+  }
   return settings;
 }
 

@@ -24,6 +24,28 @@ describe("Today actions", () => {
       });
       expect(response.status).toBe(200);
       expect(runtime.store.getTask("task_followup_aegis")?.status).toBe("snoozed");
+      expect(runtime.store.getTask("task_followup_aegis")?.snoozed_until).toMatch(
+        /^\d{4}-\d{2}-\d{2}$/,
+      );
+      const unsnooze = await fetch(
+        `http://127.0.0.1:${port}/v1/tasks/task_followup_aegis/unsnooze`,
+        {
+          method: "POST",
+          headers: { authorization: `Bearer ${runtime.token}` },
+        },
+      );
+      expect(unsnooze.status).toBe(200);
+      expect(runtime.store.getTask("task_followup_aegis")?.status).toBe("open");
+      const snoozeAgain = await fetch(`http://127.0.0.1:${port}/v1/tasks/appr_aegis/snooze`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${runtime.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ until: "2026-12-31" }),
+      });
+      expect(snoozeAgain.status).toBe(200);
+      expect(runtime.store.getTask("task_followup_aegis")?.snoozed_until).toBe("2026-12-31");
       const today = todayView(runtime.store);
       expect(today.brief.needsYou.some((item: { id: string }) => item.id === "need_followup")).toBe(
         false,

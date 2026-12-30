@@ -36,6 +36,12 @@ interface TodayData {
   } | null;
   roles: Role[];
   otherRoles: Role[];
+  snoozed: {
+    id: string;
+    who: string | null;
+    detail: string | null;
+    snoozed_until: string | null;
+  }[];
   settings: { timezone: string; taskModels: { morningBrief: { provider: string; model: string } } };
 }
 
@@ -52,6 +58,7 @@ export function TodayPage({
 }) {
   const [data, setData] = useState<TodayData | null>(null);
   const [busy, setBusy] = useState(false);
+  const [snoozeDate, setSnoozeDate] = useState("");
 
   const load = async () => setData(await api<TodayData>("/v1/today"));
   useEffect(() => {
@@ -160,21 +167,49 @@ export function TodayPage({
                 </div>
                 <div className="need-actions">
                   {item.kind === "followup" ? (
-                    <button
-                      className="btn ghost"
-                      onClick={() =>
-                        void api(`/v1/tasks/${item.relatedId}/snooze`, {
-                          method: "POST",
-                        })
-                          .then(() => {
-                            onNotice("Follow-up snoozed.");
-                            return load();
+                    <>
+                      <button
+                        className="btn ghost"
+                        onClick={() =>
+                          void api(`/v1/tasks/${item.relatedId}/snooze`, {
+                            method: "POST",
+                            body: JSON.stringify({}),
                           })
-                          .catch((err: Error) => onNotice(err.message))
-                      }
-                    >
-                      Snooze
-                    </button>
+                            .then(() => {
+                              onNotice("Follow-up snoozed until tomorrow.");
+                              return load();
+                            })
+                            .catch((err: Error) => onNotice(err.message))
+                        }
+                      >
+                        Snooze until tomorrow
+                      </button>
+                      <input
+                        type="date"
+                        value={snoozeDate}
+                        onChange={(event) => setSnoozeDate(event.target.value)}
+                      />
+                      <button
+                        className="btn ghost"
+                        onClick={() => {
+                          if (!snoozeDate) {
+                            onNotice("Choose a snooze date first.");
+                            return;
+                          }
+                          void api(`/v1/tasks/${item.relatedId}/snooze`, {
+                            method: "POST",
+                            body: JSON.stringify({ until: snoozeDate }),
+                          })
+                            .then(() => {
+                              onNotice(`Follow-up snoozed until ${snoozeDate}.`);
+                              return load();
+                            })
+                            .catch((err: Error) => onNotice(err.message));
+                        }}
+                      >
+                        Snooze until date
+                      </button>
+                    </>
                   ) : null}
                   {item.kind === "role" ? (
                     <button
@@ -238,6 +273,32 @@ export function TodayPage({
                 "Unread chats were not opened. Private conversations were not saved."}
             </p>
           </section>
+          {data.snoozed?.length ? (
+            <section className="card">
+              <h3>Snoozed</h3>
+              <ul className="coming">
+                {data.snoozed.map((task) => (
+                  <li key={task.id}>
+                    <span>{task.snoozed_until ?? "Later"}</span>
+                    <strong>{task.detail ?? task.who ?? task.id}</strong>
+                    <button
+                      className="btn ghost"
+                      onClick={() =>
+                        void api(`/v1/tasks/${task.id}/unsnooze`, { method: "POST" })
+                          .then(() => {
+                            onNotice("Follow-up is back on Today.");
+                            return load();
+                          })
+                          .catch((err: Error) => onNotice(err.message))
+                      }
+                    >
+                      Un-snooze
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <section className="card">
             <h3>Coming Up</h3>
             <ul className="coming">

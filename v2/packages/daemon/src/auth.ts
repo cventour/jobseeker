@@ -16,6 +16,10 @@ export function loadOrCreateToken(tokenFile: string): string {
   return token;
 }
 
+export function daemonProof(token: string, nonce: string): string {
+  return crypto.createHmac("sha256", token).update(nonce).digest("hex");
+}
+
 export function timingSafeEqualString(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);

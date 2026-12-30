@@ -48,14 +48,13 @@ jobs:
         run: |
           deb=$(find src-tauri/target/debug/bundle/deb -name '*.deb' | head -1)
           test -n "$deb"
-          dpkg-deb -c "$deb" | grep -E 'jobseeker-daemon|daemon\.mjs'
+          listing=$(dpkg-deb -c "$deb")
+          echo "$listing" | grep -F 'jobseeker-daemon'
+          echo "$listing" | grep -F 'daemon.mjs'
 
-  desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  macos:
+    # macos-15 is used because macos-latest jobs were cancelled for hosted-runner capacity.
+    runs-on: macos-15
     defaults:
       run:
         working-directory: v2
@@ -77,3 +76,39 @@ jobs:
         run: npm run tauri build -- --debug --no-bundle
         env:
           CI: true
+
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm test
+      - run: npm run build:daemon
+      - run: npm run build -w @jobseeker/desktop
+      - run: npm run prepare:sidecar
+      - name: Build Tauri app
+        working-directory: v2/apps/desktop
+        run: npm run tauri build -- --debug --no-bundle
+        env:
+          CI: true
+      - name: Build unsigned NSIS installer
+        working-directory: v2/apps/desktop
+        run: npm run tauri build -- --bundles nsis
+        env:
+          CI: true
+          TAURI_SIGNING_PRIVATE_KEY: ""
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: jobseeker-windows-installer
+          path: v2/apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

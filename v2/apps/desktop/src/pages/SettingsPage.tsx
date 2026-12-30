@@ -18,6 +18,8 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
   const [data, setData] = useState<SettingsPayload | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [keyError, setKeyError] = useState<string | null>(null);
   const [importPath, setImportPath] = useState("");
   const [manual, setManual] = useState({ company: "", title: "", jobUrl: "" });
 
@@ -29,16 +31,23 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
   if (!data) return <p className="muted pad">Loading settings…</p>;
 
   const saveModels = async () => {
-    await api("/v1/settings", {
-      method: "PUT",
-      body: JSON.stringify({
+    setError(null);
+    try {
+      const patch: Record<string, unknown> = {
         localOnly: data.settings.localOnly,
         taskModels: data.settings.taskModels,
-        displayName: data.settings.displayName,
-      }),
-    });
-    setSaved("Settings saved on this device.");
-    await load();
+      };
+      if (data.settings.displayName) patch.displayName = data.settings.displayName;
+      await api("/v1/settings", {
+        method: "PUT",
+        body: JSON.stringify(patch),
+      });
+      setSaved("Settings saved on this device.");
+      await load();
+    } catch (err) {
+      setSaved(null);
+      setError(err instanceof Error ? err.message : "Could not save settings");
+    }
   };
 
   return (
@@ -124,6 +133,7 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
           Save model choices
         </button>
         {saved ? <p className="muted">{saved}</p> : null}
+        {error ? <p className="banner error">{error}</p> : null}
       </section>
 
       <section className="card stack">
@@ -151,16 +161,21 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
                 })
                   .then(() => {
                     setKeys({ ...keys, [provider]: "" });
+                    setKeyError(null);
                     setSaved("Key stored in the OS keychain.");
                     return load();
                   })
-                  .catch((err: Error) => setSaved(err.message))
+                  .catch((err: Error) => {
+                    setSaved(null);
+                    setKeyError(err.message);
+                  })
               }
             >
               Store key
             </button>
           </div>
         ))}
+        {keyError ? <p className="banner error">{keyError}</p> : null}
       </section>
 
       <section className="card stack">
@@ -196,7 +211,15 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
             void api("/v1/settings", {
               method: "PUT",
               body: JSON.stringify({ providers: data.settings.providers }),
-            }).then(() => setSaved("Endpoint URLs saved."))
+            })
+              .then(() => {
+                setError(null);
+                setSaved("Endpoint URLs saved.");
+              })
+              .catch((err: Error) => {
+                setSaved(null);
+                setError(err.message);
+              })
           }
         >
           Save endpoints

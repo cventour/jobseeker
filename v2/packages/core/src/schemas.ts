@@ -116,7 +116,7 @@ export const SettingsPatchSchema = z.object({
   keepUnreadChatsUnread: z.boolean().optional(),
   ignorePrivateConversations: z.boolean().optional(),
   timezone: z.string().min(1).max(80).optional(),
-  displayName: z.string().min(1).max(80).optional(),
+  displayName: z.string().max(80).optional(),
   taskModels: z
     .object({
       cvFit: z.object({

@@ -15,6 +15,7 @@ import { ZodError } from "zod";
 import {
   authorize,
   createSession,
+  daemonProof,
   extractBearer,
   hostAllowed,
   isLoopbackAddress,
@@ -157,6 +158,16 @@ export function createApiServer(runtime: Runtime, options: ApiOptions = {}): htt
         return;
       }
 
+      if (url.pathname === "/v1/identify" && req.method === "GET") {
+        const nonce = url.searchParams.get("nonce") ?? "";
+        if (!/^[a-f0-9]{16,128}$/i.test(nonce)) {
+          send(res, 400, { error: "Invalid nonce" }, cors);
+          return;
+        }
+        send(res, 200, { proof: daemonProof(runtime.token, nonce) }, cors);
+        return;
+      }
+
       if (url.pathname === "/v1/session" && req.method === "POST") {
         const presented = extractBearer(req);
         if (!presented || !timingSafeEqualString(presented, runtime.token)) {
@@ -296,9 +307,18 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
           (row) => (row.related_id === id || row.related_id === linked) && row.status === "open",
         );
     if (!task) throw notFound("Task not found");
-    const updated = store.upsertTask({ ...task, status: "snoozed" });
+    const body = (await readBody(req).catch(() => ({}))) as { until?: string };
+    const until =
+      typeof body.until === "string" && body.until.trim() ? body.until.trim() : tomorrowDate();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) throw badRequest("Snooze date must be YYYY-MM-DD");
+    const updated = store.upsertTask({ ...task, status: "snoozed", snoozed_until: until });
     dropBriefItem(store, id);
     return updated;
+  }
+  if (method === "POST" && parts[1] === "tasks" && parts[2] && parts[3] === "unsnooze") {
+    const task = store.getTask(assertSafeId(parts[2]));
+    if (!task) throw notFound("Task not found");
+    return store.upsertTask({ ...task, status: "open", snoozed_until: null });
   }
   if (method === "GET" && url.pathname === "/v1/pipeline") return store.listApplications();
   if (method === "GET" && url.pathname === "/v1/people") return store.listContacts();
@@ -408,6 +428,20 @@ function serveUi(uiDir: string, pathname: string, res: http.ServerResponse): voi
   fs.createReadStream(target).pipe(res);
 }
 
+function tomorrowDate(): string {
+  const next = new Date();
+  next.setDate(next.getDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
+function clearConnectionFile(file: string): void {
+  try {
+    fs.unlinkSync(file);
+  } catch {
+    // Already gone.
+  }
+}
+
 export function startApi(runtime: Runtime, options?: ApiOptions): Promise<http.Server> {
   const host = options?.host ?? DEFAULT_HOST;
   const port = options?.port ?? Number(process.env.JOBSEEKER_V2_PORT ?? DEFAULT_PORT);
@@ -416,13 +450,27 @@ export function startApi(runtime: Runtime, options?: ApiOptions): Promise<http.S
     throw new Error("Daemon must bind to localhost");
   }
   const server = createApiServer(runtime, { ...options, port, devUi });
+  const cleanup = () => clearConnectionFile(runtime.paths.connectionFile);
   return new Promise((resolve, reject) => {
     server.listen(port, host, () => {
+      const address = server.address();
+      const boundPort = typeof address === "object" && address ? address.port : port;
       writePrivateFile(
         runtime.paths.connectionFile,
-        JSON.stringify({ host, port, tokenFile: runtime.paths.tokenFile }, null, 2),
+        JSON.stringify(
+          { host, port: boundPort, pid: process.pid, tokenFile: runtime.paths.tokenFile },
+          null,
+          2,
+        ),
       );
-      logLine(`daemon listening on http://${host}:${port}`);
+      const stop = () => {
+        cleanup();
+        server.close();
+      };
+      process.once("SIGINT", stop);
+      process.once("SIGTERM", stop);
+      server.on("close", cleanup);
+      logLine(`daemon listening on http://${host}:${boundPort}`);
       resolve(server);
     });
     server.on("error", reject);

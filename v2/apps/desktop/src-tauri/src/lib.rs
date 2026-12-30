@@ -1,12 +1,16 @@
+use hmac::{Hmac, Mac};
 use serde::Serialize;
+use sha2::Sha256;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{Manager, RunEvent};
+
+type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Serialize)]
 struct DaemonConnection {
@@ -35,6 +39,14 @@ fn read_token() -> Result<String, String> {
 }
 
 fn daemon_healthy(token: &str) -> bool {
+    let nonce = format!(
+        "{:x}{:x}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0),
+        std::process::id()
+    );
     let mut stream = match TcpStream::connect_timeout(
         &"127.0.0.1:47821".parse().unwrap(),
         Duration::from_millis(400),
@@ -47,7 +59,7 @@ fn daemon_healthy(token: &str) -> bool {
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
     let request = format!(
-        "GET /v1/health HTTP/1.1\r\nHost: 127.0.0.1:47821\r\nAuthorization: Bearer {token}\r\nConnection: close\r\n\r\n"
+        "GET /v1/identify?nonce={nonce} HTTP/1.1\r\nHost: 127.0.0.1:47821\r\nConnection: close\r\n\r\n"
     );
     if stream.write_all(request.as_bytes()).is_err() {
         return false;
@@ -55,14 +67,26 @@ fn daemon_healthy(token: &str) -> bool {
     let mut buf = Vec::new();
     let _ = stream.read_to_end(&mut buf);
     let text = String::from_utf8_lossy(&buf);
-    let ok = text.starts_with("HTTP/1.1 200") || text.contains(" 200 ");
-    if !ok {
-        eprintln!(
-            "daemon health unexpected response: {}",
-            text.lines().next().unwrap_or("empty")
-        );
-    }
-    ok
+    let Some((_, body)) = text.split_once("\r\n\r\n") else {
+        return false;
+    };
+    let proof = body
+        .split("\"proof\":\"")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or("");
+    let mut mac = match HmacSha256::new_from_slice(token.as_bytes()) {
+        Ok(mac) => mac,
+        Err(_) => return false,
+    };
+    mac.update(nonce.as_bytes());
+    let expected = mac
+        .finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    proof == expected
 }
 
 fn sidecar_path() -> Option<PathBuf> {

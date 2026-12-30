@@ -107,8 +107,10 @@ export function App() {
           <button className="profile" onClick={() => setRoute("settings")}>
             <span className="avatar">{initials}</span>
             <span>
-              <strong>{name || "No profile yet"}</strong>
-              <em>{name ? "Local profile" : "Import or load sample data"}</em>
+              <strong>{name || (empty ? "No profile yet" : "Your profile")}</strong>
+              <em>
+                {name ? "Local profile" : empty ? "Import or load sample data" : "Name not set"}
+              </em>
             </span>
           </button>
         </div>
@@ -143,7 +145,7 @@ export function App() {
         {!ready && !error && !needsToken ? (
           <p className="muted pad">Loading local memory…</p>
         ) : null}
-        {ready && empty ? (
+        {ready && empty && route !== "settings" ? (
           <EmptyPage
             onLoaded={async () => {
               await boot();

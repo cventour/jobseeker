@@ -102,6 +102,7 @@ export interface TaskRow {
   related_id: string | null;
   status: string;
   detail: string | null;
+  snoozed_until: string | null;
   created_at: string;
   updated_at: string;
 }
