@@ -18,7 +18,7 @@
         "minWidth": 1024,
         "minHeight": 700,
         "resizable": true,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,MediaRouter,OptimizationHints,InterestFeedContentSuggestions --renderer-process-limit=1 --disable-background-networking"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,TranslateUI,MediaRouter,OptimizationHints,InterestFeedContentSuggestions,AutofillServerCommunication,PasswordManagerOnboarding --renderer-process-limit=1 --disable-background-networking --disable-extensions --disable-component-extensions-with-background-pages --disable-sync --disable-default-apps --disable-spell-checking"
       }
     ],
     "security": {

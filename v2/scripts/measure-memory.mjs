@@ -32,7 +32,7 @@ if (!fs.existsSync(marker)) {
 function sampleWindows(rootPid) {
   const script = `
 $root = ${rootPid}
-$procs = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, WorkingSetSize
+$procs = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, WorkingSetSize, PrivatePageCount
 $ids = New-Object 'System.Collections.Generic.HashSet[int]'
 [void]$ids.Add([int]$root)
 $changed = $true
@@ -46,14 +46,16 @@ while ($changed) {
   }
 }
 $shell = 0L; $daemon = 0L; $webview = 0L; $other = 0L
+$shellPrivate = 0L; $daemonPrivate = 0L; $webviewPrivate = 0L; $otherPrivate = 0L
 foreach ($proc in $procs) {
   if (-not $ids.Contains([int]$proc.ProcessId)) { continue }
   $bytes = [int64]$proc.WorkingSetSize
+  $private = [int64]$proc.PrivatePageCount
   $name = [string]$proc.Name
-  if ($name -match 'daemon') { $daemon += $bytes }
-  elseif ($name -match 'msedgewebview2') { $webview += $bytes }
-  elseif ($name -match '^jobseeker\\.exe$') { $shell += $bytes }
-  else { $other += $bytes }
+  if ($name -match 'daemon') { $daemon += $bytes; $daemonPrivate += $private }
+  elseif ($name -match 'msedgewebview2') { $webview += $bytes; $webviewPrivate += $private }
+  elseif ($name -match '^jobseeker\\.exe$') { $shell += $bytes; $shellPrivate += $private }
+  else { $other += $bytes; $otherPrivate += $private }
 }
 [pscustomobject]@{
   shellMb = [math]::Round($shell / 1MB, 1)
@@ -61,6 +63,11 @@ foreach ($proc in $procs) {
   webviewMb = [math]::Round($webview / 1MB, 1)
   otherMb = [math]::Round($other / 1MB, 1)
   totalMb = [math]::Round(($shell + $daemon + $webview + $other) / 1MB, 1)
+  shellPrivateMb = [math]::Round($shellPrivate / 1MB, 1)
+  daemonPrivateMb = [math]::Round($daemonPrivate / 1MB, 1)
+  webviewPrivateMb = [math]::Round($webviewPrivate / 1MB, 1)
+  otherPrivateMb = [math]::Round($otherPrivate / 1MB, 1)
+  totalPrivateMb = [math]::Round(($shellPrivate + $daemonPrivate + $webviewPrivate + $otherPrivate) / 1MB, 1)
 } | ConvertTo-Json -Compress
 `;
   const out = execFileSync("powershell.exe", ["-NoProfile", "-Command", script], {
@@ -115,21 +122,38 @@ function sampleLinux(rootPid) {
     webviewMb: mb(webview),
     otherMb: mb(other),
     totalMb: mb(shell + daemon + webview + other),
+    totalPrivateMb: mb(shell + daemon + webview + other),
   };
 }
 
 const samples = [];
-for (const atMs of [15000, 30000, 45000, 60000]) {
-  await new Promise((resolve) => setTimeout(resolve, 15000));
+let waited = 0;
+for (const atMs of [5000, 10000, 15000, 20000, 30000, 45000, 60000]) {
+  await new Promise((resolve) => setTimeout(resolve, atMs - waited));
+  waited = atMs;
   if (child.exitCode != null) {
     throw new Error(`Desktop process exited before the ${atMs / 1000}s memory sample`);
   }
   const split = process.platform === "win32" ? sampleWindows(child.pid) : sampleLinux(child.pid);
   samples.push({ atMs, ...split });
   console.log(
-    `idle ${atMs / 1000}s: shell ${split.shellMb} MB, daemon ${split.daemonMb} MB, webview ${split.webviewMb} MB, other ${split.otherMb} MB, total ${split.totalMb} MB`,
+    `idle ${atMs / 1000}s: shell ${split.shellMb} MB, daemon ${split.daemonMb} MB, webview ${split.webviewMb} MB, other ${split.otherMb} MB, working set ${split.totalMb} MB, private ${split.totalPrivateMb ?? "n/a"} MB`,
   );
 }
 child.kill();
 const peak = samples.reduce((best, sample) => (sample.totalMb > best.totalMb ? sample : best));
-console.log(JSON.stringify({ samples, peakMb: peak.totalMb, peakAtMs: peak.atMs }));
+const peakPrivate = samples.reduce((best, sample) =>
+  (sample.totalPrivateMb ?? 0) > (best.totalPrivateMb ?? 0) ? sample : best,
+);
+console.log(
+  JSON.stringify({
+    samples,
+    peakMb: peak.totalMb,
+    peakAtMs: peak.atMs,
+    peakPrivateMb: peakPrivate.totalPrivateMb ?? null,
+    peakPrivateAtMs: peakPrivate.atMs,
+  }),
+);
+if (peak.totalMb >= 300) {
+  throw new Error(`Peak working set was ${peak.totalMb} MB; gate is under 300 MB`);
+}

@@ -97,6 +97,7 @@ export function App() {
             );
           })
           .catch(() => undefined);
+        void import("./pages/SettingsPage");
       }, 1500);
       return true;
     } catch {

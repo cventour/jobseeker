@@ -1,3 +1,5 @@
+import { errorMessage } from "./errors";
+
 export interface DaemonConnection {
   baseUrl: string;
   token: string;
@@ -45,11 +47,15 @@ export async function establishDevSession(token: string): Promise<void> {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (inTauri()) {
     const { invoke } = await import("@tauri-apps/api/core");
-    return await invoke<T>("daemon_request", {
-      method: init.method ?? "GET",
-      path,
-      body: typeof init.body === "string" ? init.body : null,
-    });
+    try {
+      return await invoke<T>("daemon_request", {
+        method: init.method ?? "GET",
+        path,
+        body: typeof init.body === "string" ? init.body : null,
+      });
+    } catch (error) {
+      throw new Error(errorMessage(error, "Request failed"));
+    }
   }
   const conn = await resolveConnection();
   const headers = new Headers(init.headers);

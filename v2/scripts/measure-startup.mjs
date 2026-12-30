@@ -36,6 +36,10 @@ const builderMs = readMarker("startup-builder-ms");
 const setupBeginMs = readMarker("startup-setup-begin-ms");
 const setupMs = readMarker("startup-setup-ms");
 const webviewMs = readMarker("startup-webview-ms");
+const firstPaintMs = readMarker("startup-first-paint-ms");
+const webviewMode = fs.existsSync(path.join(home, "startup-webview-mode"))
+  ? fs.readFileSync(path.join(home, "startup-webview-mode"), "utf8")
+  : null;
 const daemonDeadline = Date.now() + 5000;
 while (Date.now() < daemonDeadline && readMarker("startup-daemon-ms") == null) {
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -63,11 +67,13 @@ console.log(
     setupBeginMs,
     setupMs,
     webviewMs,
+    firstPaintMs,
+    webviewMode,
     home,
   }),
 );
 console.log(
-  `process entry at ${entryMs ?? "unknown"} ms; splash at ${splashMs ?? "unknown"} ms; builder at ${builderMs ?? "unknown"} ms; daemon healthy at ${daemonFirst ?? "unknown"} ms; setup began at ${setupBeginMs ?? "unknown"} ms; setup finished at ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms; first interactive at ${reported} ms`,
+  `process entry at ${entryMs ?? "unknown"} ms; splash at ${splashMs ?? "unknown"} ms; builder at ${builderMs ?? "unknown"} ms; daemon healthy at ${daemonFirst ?? "unknown"} ms; setup began at ${setupBeginMs ?? "unknown"} ms; setup finished at ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms; first paint ${firstPaintMs ?? "unknown"} ms; first interactive at ${reported} ms; ${webviewMode ?? "webview mode unknown"}`,
 );
 const runnerBaselineMs = 6836;
 const regressionLimitMs = runnerBaselineMs * 2;

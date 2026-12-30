@@ -12,3 +12,8 @@ commands.allow = ["daemon_request"]
 identifier = "allow-mark-ready"
 description = "Record that the desktop UI reached its first interactive screen."
 commands.allow = ["mark_ready"]
+
+[[permission]]
+identifier = "allow-mark-first-paint"
+description = "Record that the desktop UI painted its first frame."
+commands.allow = ["mark_first_paint"]

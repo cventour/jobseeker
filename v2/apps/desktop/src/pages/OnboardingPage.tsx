@@ -433,7 +433,9 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
               </button>
             </div>
           )}
-          {testResult ? <p className="banner">{testResult}</p> : null}
+          {testResult ? (
+            <p className={testFailed ? "banner error" : "banner"}>{testResult}</p>
+          ) : null}
           <div className="field-row">
             <button className="btn ghost" type="button" onClick={() => setStep(1)}>
               Back

@@ -8,3 +8,11 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>,
 );
+
+requestAnimationFrame(() => {
+  if ("__TAURI_INTERNALS__" in window) {
+    void import("@tauri-apps/api/core").then(({ invoke }) =>
+      invoke("mark_first_paint").catch(() => undefined),
+    );
+  }
+});

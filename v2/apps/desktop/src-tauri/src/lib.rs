@@ -404,6 +404,65 @@ fn warm_webview_data_dir() {
     }
 }
 
+fn warm_webview_runtime() {
+    std::thread::spawn(|| {
+        warm_webview_data_dir();
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::System::LibraryLoader::LoadLibraryW;
+            let name: Vec<u16> = "WebView2Loader.dll"
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            unsafe {
+                let _ = LoadLibraryW(name.as_ptr());
+            }
+        }
+    });
+}
+
+fn apply_webview_flags(context: &mut tauri::Context) {
+    let Some(window) = context.config_mut().app.windows.first_mut() else {
+        return;
+    };
+    let mut args = window.additional_browser_args.clone().unwrap_or_default();
+    let force_gpu = std::env::var("JOBSEEKER_FORCE_GPU").unwrap_or_default();
+    let extra = std::env::var("JOBSEEKER_WEBVIEW_FLAGS").unwrap_or_default();
+    let software = {
+        #[cfg(windows)]
+        {
+            software_display_only()
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    };
+    let disable_gpu = if force_gpu == "1" {
+        false
+    } else if force_gpu == "0" {
+        true
+    } else {
+        software
+    };
+    if disable_gpu {
+        args.push_str(" --disable-gpu --disable-gpu-compositing");
+    }
+    if !extra.trim().is_empty() {
+        args.push(' ');
+        args.push_str(extra.trim());
+    }
+    window.additional_browser_args = Some(args.clone());
+    let mode = if disable_gpu { "software" } else { "gpu" };
+    let line = format!(
+        "mode={mode} force_gpu={} software_display={} flags={args}",
+        if force_gpu.is_empty() { "unset" } else { &force_gpu },
+        software
+    );
+    let _ = fs::write(home_dir().join("startup-webview-mode"), &line);
+    eprintln!("webview {line}");
+}
+
 fn idle_generation() -> &'static AtomicU64 {
     static GEN: OnceLock<AtomicU64> = OnceLock::new();
     GEN.get_or_init(|| AtomicU64::new(0))
@@ -419,7 +478,7 @@ fn set_webview_memory(app: &tauri::AppHandle, low: bool, suspend: bool) {
         let Some(webview) = app.get_webview_window("main") else {
             return;
         };
-        let _ = webview.with_webview(move |platform| {
+        let applied = webview.with_webview(move |platform| {
             use webview2_com::Microsoft::Web::WebView2::Win32::{
                 ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
             };
@@ -446,6 +505,16 @@ fn set_webview_memory(app: &tauri::AppHandle, low: bool, suspend: bool) {
                 }
             }
         });
+        if applied.is_err() {
+            let retry = app.clone();
+            std::thread::spawn(move || {
+                for _ in 0..20 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    set_webview_memory(&retry, low, suspend);
+                    break;
+                }
+            });
+        }
     }
     #[cfg(not(windows))]
     {
@@ -721,6 +790,8 @@ fn reset_startup_markers() {
         "startup-webview-ms",
         "startup-daemon-ms",
         "startup-ready",
+        "startup-first-paint-ms",
+        "startup-webview-mode",
         "startup-launch-id",
     ] {
         let _ = fs::remove_file(home.join(name));
@@ -742,6 +813,7 @@ pub fn mark_process_entry() {
     );
     let _ = fs::write(home_dir().join("startup-launch-id"), launch_id);
     splash::show();
+    warm_webview_runtime();
 }
 
 fn watch_daemon_ready(app: tauri::AppHandle) {
@@ -760,11 +832,23 @@ fn watch_daemon_ready(app: tauri::AppHandle) {
 }
 
 #[tauri::command]
+fn mark_first_paint() -> Result<(), String> {
+    write_startup_marker("startup-first-paint-ms");
+    Ok(())
+}
+
+#[tauri::command]
 fn mark_ready(app: tauri::AppHandle) -> Result<(), String> {
     write_startup_marker("startup-ready");
     splash::close();
     set_webview_memory(&app, true, false);
-    schedule_idle_memory(app);
+    schedule_idle_memory(app.clone());
+    std::thread::spawn(move || {
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(200));
+            set_webview_memory(&app, true, false);
+        }
+    });
     Ok(())
 }
 
@@ -777,17 +861,8 @@ pub fn run() {
     }
     warm_webview_data_dir();
     start_daemon_early();
-    let context = tauri::generate_context!();
-    #[cfg(windows)]
-    let mut context = context;
-    #[cfg(windows)]
-    if software_display_only() {
-        if let Some(window) = context.config_mut().app.windows.first_mut() {
-            let mut args = window.additional_browser_args.clone().unwrap_or_default();
-            args.push_str(" --disable-gpu --disable-gpu-compositing");
-            window.additional_browser_args = Some(args);
-        }
-    }
+    let mut context = tauri::generate_context!();
+    apply_webview_flags(&mut context);
     write_startup_marker("startup-builder-ms");
     tauri::Builder::default()
         .manage(DaemonChild(Mutex::new(None)))
@@ -820,8 +895,7 @@ pub fn run() {
                     fit_window_to_work_area(window.app_handle());
                     splash::close();
                 }
-                let startup_trim = process_started().elapsed() < Duration::from_secs(20);
-                set_webview_memory(window.app_handle(), startup_trim, false);
+                set_webview_memory(window.app_handle(), true, false);
                 schedule_idle_memory(window.app_handle().clone());
             }
             if matches!(event, WindowEvent::Focused(false)) {
@@ -839,7 +913,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             daemon_connection,
             daemon_request,
-            mark_ready
+            mark_ready,
+            mark_first_paint
         ])
         .build(context)
         .expect("error while building JobSeeker")

@@ -95,10 +95,10 @@ export function SettingsPage({
     setWhatsappSelected(payload.settings.whatsappChats ?? []);
   };
   useEffect(() => {
-    void load().catch((err: Error) => setError(err.message));
+    void load().catch((err: unknown) => setError(errorMessage(err, "Could not load settings")));
   }, []);
   useEffect(() => {
-    if (!active) return;
+    if (!active || section !== "connectors") return;
     void api<typeof connectors>("/v1/connectors")
       .then(setConnectors)
       .catch(() => setConnectors([]));
@@ -116,7 +116,7 @@ export function SettingsPage({
     void api<{ stored: boolean }>("/v1/settings/google-secret")
       .then((status) => setSecretStored(status.stored))
       .catch(() => setSecretStored(false));
-  }, [active]);
+  }, [active, section]);
   useEffect(() => {
     if (!active) return;
     // Paint first. Key presence is refreshed in the background on every open.
@@ -159,7 +159,7 @@ export function SettingsPage({
       await load();
     } catch (err) {
       setSaved(null);
-      setError(err instanceof Error ? err.message : "Could not save settings");
+      setError(errorMessage(err, "Could not save settings"));
     }
   };
 
@@ -392,9 +392,9 @@ export function SettingsPage({
                     setSaved("Key stored in the OS keychain.");
                     return loadKeys();
                   })
-                  .catch((err: Error) => {
+                  .catch((err: unknown) => {
                     setSaved(null);
-                    setKeyError(err.message);
+                    setKeyError(errorMessage(err, "Could not store the key"));
                   })
               }
             >
@@ -517,9 +517,9 @@ export function SettingsPage({
                 setImportError(null);
                 setSaved("Imported v0.7 data.");
               })
-              .catch((err: Error) => {
+              .catch((err: unknown) => {
                 setSaved(null);
-                setImportError(err.message);
+                setImportError(errorMessage(err, "Could not import that folder"));
               })
           }
         >
@@ -528,392 +528,399 @@ export function SettingsPage({
         {importError ? <p className="banner error">{importError}</p> : null}
       </section>
 
-      <section className="card stack" hidden={section !== "connectors"}>
-        <h2>Connectors</h2>
-        <p className="muted">
-          Gmail and Calendar use read-only scopes. JobSeeker never sends mail or edits events.
-        </p>
-        <p>Saved client id: {data.settings.googleClientId || "Not set"}</p>
-        <label className="field">
-          Google OAuth client id
-          <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
-        </label>
-        <button
-          className="btn ghost"
-          onClick={() =>
-            void api("/v1/settings", {
-              method: "PUT",
-              body: JSON.stringify({ googleClientId: clientId }),
-            })
-              .then(() => {
-                setClientIdError(null);
-                setSaved("Google client id saved.");
-                return load();
-              })
-              .catch((err: unknown) => {
-                setSaved(null);
-                setClientIdError(errorMessage(err, "Could not save the client id"));
-              })
-          }
-        >
-          Save client id
-        </button>
-        {clientIdError ? <p className="banner error">{clientIdError}</p> : null}
-        <label className="field">
-          Google client secret
-          <input
-            type="password"
-            value={clientSecret}
-            onChange={(event) => setClientSecret(event.target.value)}
-            placeholder={secretStored ? "Stored" : "Optional"}
-          />
-        </label>
-        <p className="muted">
-          {secretStored ? "Client secret stored in the OS keychain." : "No client secret stored."}
-        </p>
-        <div className="field-row">
+      {section === "connectors" ? (
+        <section className="card stack">
+          <h2>Connectors</h2>
+          <p className="muted">
+            Gmail and Calendar use read-only scopes. JobSeeker never sends mail or edits events.
+          </p>
+          <p>Saved client id: {data.settings.googleClientId || "Not set"}</p>
+          <label className="field">
+            Google OAuth client id
+            <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
+          </label>
           <button
             className="btn ghost"
             onClick={() =>
-              void api("/v1/settings/google-secret", {
+              void api("/v1/settings", {
                 method: "PUT",
-                body: JSON.stringify({ clientSecret }),
+                body: JSON.stringify({ googleClientId: clientId }),
               })
                 .then(() => {
-                  setClientSecret("");
-                  setSecretStored(true);
-                  setSecretError(null);
-                  setSaved("Google client secret stored.");
+                  setClientIdError(null);
+                  setSaved("Google client id saved.");
+                  return load();
                 })
-                .catch((err: unknown) =>
-                  setSecretError(errorMessage(err, "Could not store the client secret")),
-                )
+                .catch((err: unknown) => {
+                  setSaved(null);
+                  setClientIdError(errorMessage(err, "Could not save the client id"));
+                })
             }
           >
-            Store secret
+            Save client id
           </button>
-        </div>
-        {secretError ? <p className="banner error">{secretError}</p> : null}
-        <div className="field-row">
-          {secretStored ? (
+          {clientIdError ? <p className="banner error">{clientIdError}</p> : null}
+          <label className="field">
+            Google client secret
+            <input
+              type="password"
+              value={clientSecret}
+              onChange={(event) => setClientSecret(event.target.value)}
+              placeholder={secretStored ? "Stored" : "Optional"}
+            />
+          </label>
+          <p className="muted">
+            {secretStored ? "Client secret stored in the OS keychain." : "No client secret stored."}
+          </p>
+          <div className="field-row">
             <button
               className="btn ghost"
               onClick={() =>
-                void api("/v1/settings/google-secret", { method: "DELETE" }).then(() => {
-                  setSecretStored(false);
-                  setSaved("Google client secret removed.");
-                })
-              }
-            >
-              Remove
-            </button>
-          ) : null}
-        </div>
-        {connectors
-          .filter((connector) => connector.id === "gmail" || connector.id === "calendar")
-          .map((connector) => (
-            <article key={connector.id} className="card">
-              <h3>{connector.label}</h3>
-              <p>{connector.connected ? "Connected" : "Not connected"}</p>
-              <p className="muted">
-                {(connector.scopes ?? []).map((scope) => scope.split("/").pop()).join(", ") ||
-                  connector.detail}
-              </p>
-              <p className="muted">Last sync: {connector.lastSync || "Never"}</p>
-              {connectorError?.id === connector.id ? (
-                <p className="banner error">{connectorError.text}</p>
-              ) : null}
-              <div className="field-row">
-                {connector.connected ? (
-                  <button
-                    className="btn ghost"
-                    onClick={() =>
-                      void api(`/v1/connectors/${connector.id}/disconnect`, {
-                        method: "POST",
-                      }).then(() => api<typeof connectors>("/v1/connectors").then(setConnectors))
-                    }
-                  >
-                    Disconnect
-                  </button>
-                ) : (
-                  <button
-                    className="btn ghost"
-                    onClick={() =>
-                      void api<{ authUrl: string }>(`/v1/connectors/${connector.id}/connect`, {
-                        method: "POST",
-                      })
-                        .then((started) => {
-                          window.open(started.authUrl, "_blank", "noopener");
-                          setSaved(
-                            `Finish ${connector.label} sign-in in the browser. Access stays read-only.`,
-                          );
-                        })
-                        .catch((err: unknown) =>
-                          setConnectorError({
-                            id: connector.id,
-                            text: errorMessage(err, "Could not start Google sign-in"),
-                          }),
-                        )
-                    }
-                  >
-                    Connect
-                  </button>
-                )}
-              </div>
-            </article>
-          ))}
-        <h3>Browser profile</h3>
-        <p>Profile path: {profileInfo?.profilePath ?? "Not created yet"}</p>
-        <p>
-          Last sweep:{" "}
-          {profileInfo?.lastSweep?.at
-            ? `${profileInfo.lastSweep.at} · ${profileInfo.lastSweep.stored ?? 0} roles stored`
-            : "Never"}
-        </p>
-        <p className="muted">LinkedIn sign-in is checked when a sweep opens the profile.</p>
-        <button
-          className="btn ghost"
-          onClick={() =>
-            void api("/v1/browser/open", { method: "POST" })
-              .then(() => {
-                setProfileError(null);
-                setSaved("Sign in to job boards in the browser window, then close it.");
-              })
-              .catch((err: unknown) =>
-                setProfileError(errorMessage(err, "Could not open the browser profile")),
-              )
-          }
-        >
-          Open profile
-        </button>
-        {profileError ? <p className="banner error">{profileError}</p> : null}
-        <h3>Sweep targets</h3>
-        <ul>
-          {(data.settings.linkedinUrls ?? []).map((url) => (
-            <li key={url}>
-              {url}{" "}
-              <button
-                className="btn ghost"
-                onClick={() =>
-                  void api("/v1/settings", {
-                    method: "PUT",
-                    body: JSON.stringify({
-                      linkedinUrls: (data.settings.linkedinUrls ?? []).filter(
-                        (item) => item !== url,
-                      ),
-                    }),
-                  }).then(() => load())
-                }
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-          {(data.settings.careersUrls ?? []).map((url) => (
-            <li key={url}>
-              {url}{" "}
-              <button
-                className="btn ghost"
-                onClick={() =>
-                  void api("/v1/settings", {
-                    method: "PUT",
-                    body: JSON.stringify({
-                      careersUrls: (data.settings.careersUrls ?? []).filter((item) => item !== url),
-                    }),
-                  }).then(() => load())
-                }
-              >
-                Remove
-              </button>
-            </li>
-          ))}
-        </ul>
-        <label className="field">
-          LinkedIn Jobs search URL
-          <input value={linkedinDraft} onChange={(event) => setLinkedinDraft(event.target.value)} />
-        </label>
-        <label className="field">
-          Careers URL
-          <input value={careerDraft} onChange={(event) => setCareerDraft(event.target.value)} />
-        </label>
-        <button
-          className="btn ghost"
-          onClick={() =>
-            void api("/v1/settings", {
-              method: "PUT",
-              body: JSON.stringify({
-                linkedinUrls: linkedinDraft
-                  ? [...(data.settings.linkedinUrls ?? []), linkedinDraft]
-                  : data.settings.linkedinUrls,
-                careersUrls: careerDraft
-                  ? [...(data.settings.careersUrls ?? []), careerDraft]
-                  : data.settings.careersUrls,
-              }),
-            })
-              .then(() => {
-                setLinkedinDraft("");
-                setCareerDraft("");
-                setSweepError(null);
-                return load();
-              })
-              .catch((err: unknown) =>
-                setSweepError(errorMessage(err, "Sweep target must be a public https URL")),
-              )
-          }
-        >
-          Add sweep target
-        </button>
-        {sweepError ? <p className="banner error">{sweepError}</p> : null}
-        <h3>LinkedIn messages</h3>
-        <p className="muted">
-          Reads inbox previews only. JobSeeker does not open a thread, reply, or mark messages read
-          where that can be avoided.
-        </p>
-        {connectors.find((item) => item.id === "linkedin")?.detail ? (
-          <p>{connectors.find((item) => item.id === "linkedin")?.detail}</p>
-        ) : null}
-        <button
-          className="btn ghost"
-          onClick={() =>
-            void api<{ detail: string }>("/v1/channels/linkedin/check", { method: "POST" })
-              .then((result) => {
-                setChannelError(null);
-                setSaved(result.detail);
-                return api<typeof connectors>("/v1/connectors").then(setConnectors);
-              })
-              .catch((err: unknown) =>
-                setChannelError(errorMessage(err, "Could not check LinkedIn messages")),
-              )
-          }
-        >
-          Check LinkedIn messages
-        </button>
-        <h3>WhatsApp digest</h3>
-        <p className="muted">
-          Off by default. JobSeeker reads only the chats you select, from WhatsApp Web or an export
-          folder. It never sends a message.
-        </p>
-        {connectors.find((item) => item.id === "whatsapp")?.detail ? (
-          <p>{connectors.find((item) => item.id === "whatsapp")?.detail}</p>
-        ) : null}
-        {data?.settings.whatsappDigestEnabled ? (
-          <p>Digest is on for {(data.settings.whatsappChats ?? []).join(", ") || "no chats"}.</p>
-        ) : (
-          <p>Digest is off.</p>
-        )}
-        <label className="field">
-          WhatsApp export folder
-          <input
-            value={whatsappExportDir}
-            onChange={(event) => setWhatsappExportDir(event.target.value)}
-            placeholder="Optional folder of WhatsApp chat exports"
-          />
-        </label>
-        <button
-          className="btn ghost"
-          onClick={() =>
-            void api("/v1/settings", {
-              method: "PUT",
-              body: JSON.stringify({ whatsappExportDir }),
-            })
-              .then(() =>
-                api<{ chats: string[]; detail: string }>("/v1/channels/whatsapp/preview", {
-                  method: "POST",
-                }),
-              )
-              .then((preview) => {
-                setWhatsappChoices(preview.chats);
-                setChannelError(null);
-                setSaved(preview.detail);
-              })
-              .catch((err: unknown) =>
-                setChannelError(errorMessage(err, "Could not list WhatsApp chats")),
-              )
-          }
-        >
-          List chats for consent
-        </button>
-        {whatsappChoices.length ? (
-          <fieldset className="stack">
-            <legend>Chats JobSeeker may read</legend>
-            {whatsappChoices.map((chat) => (
-              <label key={chat} className="field">
-                <input
-                  type="checkbox"
-                  checked={whatsappSelected.includes(chat)}
-                  onChange={(event) =>
-                    setWhatsappSelected((current) =>
-                      event.target.checked
-                        ? [...current, chat]
-                        : current.filter((item) => item !== chat),
-                    )
-                  }
-                />
-                {chat}
-              </label>
-            ))}
-            <button
-              className="btn primary"
-              onClick={() =>
-                void api("/v1/channels/whatsapp/consent", {
-                  method: "POST",
-                  body: JSON.stringify({ chats: whatsappSelected, exportDir: whatsappExportDir }),
+                void api("/v1/settings/google-secret", {
+                  method: "PUT",
+                  body: JSON.stringify({ clientSecret }),
                 })
                   .then(() => {
-                    setChannelError(null);
-                    setSaved("WhatsApp consent saved. Only the selected chats will be read.");
-                    return load();
+                    setClientSecret("");
+                    setSecretStored(true);
+                    setSecretError(null);
+                    setSaved("Google client secret stored.");
                   })
                   .catch((err: unknown) =>
-                    setChannelError(errorMessage(err, "Could not save WhatsApp consent")),
+                    setSecretError(errorMessage(err, "Could not store the client secret")),
                   )
               }
             >
-              Confirm consent for selected chats
+              Store secret
             </button>
-          </fieldset>
-        ) : null}
-        {data?.settings.whatsappDigestEnabled ? (
+          </div>
+          {secretError ? <p className="banner error">{secretError}</p> : null}
+          <div className="field-row">
+            {secretStored ? (
+              <button
+                className="btn ghost"
+                onClick={() =>
+                  void api("/v1/settings/google-secret", { method: "DELETE" }).then(() => {
+                    setSecretStored(false);
+                    setSaved("Google client secret removed.");
+                  })
+                }
+              >
+                Remove
+              </button>
+            ) : null}
+          </div>
+          {connectors
+            .filter((connector) => connector.id === "gmail" || connector.id === "calendar")
+            .map((connector) => (
+              <article key={connector.id} className="card">
+                <h3>{connector.label}</h3>
+                <p>{connector.connected ? "Connected" : "Not connected"}</p>
+                <p className="muted">
+                  {(connector.scopes ?? []).map((scope) => scope.split("/").pop()).join(", ") ||
+                    connector.detail}
+                </p>
+                <p className="muted">Last sync: {connector.lastSync || "Never"}</p>
+                {connectorError?.id === connector.id ? (
+                  <p className="banner error">{connectorError.text}</p>
+                ) : null}
+                <div className="field-row">
+                  {connector.connected ? (
+                    <button
+                      className="btn ghost"
+                      onClick={() =>
+                        void api(`/v1/connectors/${connector.id}/disconnect`, {
+                          method: "POST",
+                        }).then(() => api<typeof connectors>("/v1/connectors").then(setConnectors))
+                      }
+                    >
+                      Disconnect
+                    </button>
+                  ) : (
+                    <button
+                      className="btn ghost"
+                      onClick={() =>
+                        void api<{ authUrl: string }>(`/v1/connectors/${connector.id}/connect`, {
+                          method: "POST",
+                        })
+                          .then((started) => {
+                            window.open(started.authUrl, "_blank", "noopener");
+                            setSaved(
+                              `Finish ${connector.label} sign-in in the browser. Access stays read-only.`,
+                            );
+                          })
+                          .catch((err: unknown) =>
+                            setConnectorError({
+                              id: connector.id,
+                              text: errorMessage(err, "Could not start Google sign-in"),
+                            }),
+                          )
+                      }
+                    >
+                      Connect
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          <h3>Browser profile</h3>
+          <p>Profile path: {profileInfo?.profilePath ?? "Not created yet"}</p>
+          <p>
+            Last sweep:{" "}
+            {profileInfo?.lastSweep?.at
+              ? `${profileInfo.lastSweep.at} · ${profileInfo.lastSweep.stored ?? 0} roles stored`
+              : "Never"}
+          </p>
+          <p className="muted">LinkedIn sign-in is checked when a sweep opens the profile.</p>
           <button
             className="btn ghost"
             onClick={() =>
-              void api("/v1/channels/whatsapp/disable", { method: "POST" })
+              void api("/v1/browser/open", { method: "POST" })
                 .then(() => {
-                  setWhatsappSelected([]);
-                  setChannelError(null);
-                  setSaved("WhatsApp digest turned off and consent cleared.");
-                  return load();
+                  setProfileError(null);
+                  setSaved("Sign in to job boards in the browser window, then close it.");
                 })
                 .catch((err: unknown) =>
-                  setChannelError(errorMessage(err, "Could not turn off the WhatsApp digest")),
+                  setProfileError(errorMessage(err, "Could not open the browser profile")),
                 )
             }
           >
-            Turn off WhatsApp digest
+            Open profile
           </button>
-        ) : null}
-        <button
-          className="btn ghost"
-          onClick={() =>
-            void api<{ detail: string }>("/v1/channels/whatsapp/check", { method: "POST" })
-              .then((result) => {
-                setChannelError(null);
-                setSaved(result.detail);
-                return api<typeof connectors>("/v1/connectors").then(setConnectors);
+          {profileError ? <p className="banner error">{profileError}</p> : null}
+          <h3>Sweep targets</h3>
+          <ul>
+            {(data.settings.linkedinUrls ?? []).map((url) => (
+              <li key={url}>
+                {url}{" "}
+                <button
+                  className="btn ghost"
+                  onClick={() =>
+                    void api("/v1/settings", {
+                      method: "PUT",
+                      body: JSON.stringify({
+                        linkedinUrls: (data.settings.linkedinUrls ?? []).filter(
+                          (item) => item !== url,
+                        ),
+                      }),
+                    }).then(() => load())
+                  }
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+            {(data.settings.careersUrls ?? []).map((url) => (
+              <li key={url}>
+                {url}{" "}
+                <button
+                  className="btn ghost"
+                  onClick={() =>
+                    void api("/v1/settings", {
+                      method: "PUT",
+                      body: JSON.stringify({
+                        careersUrls: (data.settings.careersUrls ?? []).filter(
+                          (item) => item !== url,
+                        ),
+                      }),
+                    }).then(() => load())
+                  }
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          <label className="field">
+            LinkedIn Jobs search URL
+            <input
+              value={linkedinDraft}
+              onChange={(event) => setLinkedinDraft(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            Careers URL
+            <input value={careerDraft} onChange={(event) => setCareerDraft(event.target.value)} />
+          </label>
+          <button
+            className="btn ghost"
+            onClick={() =>
+              void api("/v1/settings", {
+                method: "PUT",
+                body: JSON.stringify({
+                  linkedinUrls: linkedinDraft
+                    ? [...(data.settings.linkedinUrls ?? []), linkedinDraft]
+                    : data.settings.linkedinUrls,
+                  careersUrls: careerDraft
+                    ? [...(data.settings.careersUrls ?? []), careerDraft]
+                    : data.settings.careersUrls,
+                }),
               })
-              .catch((err: unknown) =>
-                setChannelError(errorMessage(err, "Could not check WhatsApp")),
-              )
-          }
-        >
-          Check WhatsApp digest
-        </button>
-        {channelError ? <p className="banner error">{channelError}</p> : null}
-        <p className="muted">
-          Data stays on this device except calls to the AI provider you choose, which are redacted
-          unless you turn redaction off for that provider.
-        </p>
-      </section>
+                .then(() => {
+                  setLinkedinDraft("");
+                  setCareerDraft("");
+                  setSweepError(null);
+                  return load();
+                })
+                .catch((err: unknown) =>
+                  setSweepError(errorMessage(err, "Sweep target must be a public https URL")),
+                )
+            }
+          >
+            Add sweep target
+          </button>
+          {sweepError ? <p className="banner error">{sweepError}</p> : null}
+          <h3>LinkedIn messages</h3>
+          <p className="muted">
+            Reads inbox previews only. JobSeeker does not open a thread, reply, or mark messages
+            read where that can be avoided.
+          </p>
+          {connectors.find((item) => item.id === "linkedin")?.detail ? (
+            <p>{connectors.find((item) => item.id === "linkedin")?.detail}</p>
+          ) : null}
+          <button
+            className="btn ghost"
+            onClick={() =>
+              void api<{ detail: string }>("/v1/channels/linkedin/check", { method: "POST" })
+                .then((result) => {
+                  setChannelError(null);
+                  setSaved(result.detail);
+                  return api<typeof connectors>("/v1/connectors").then(setConnectors);
+                })
+                .catch((err: unknown) =>
+                  setChannelError(errorMessage(err, "Could not check LinkedIn messages")),
+                )
+            }
+          >
+            Check LinkedIn messages
+          </button>
+          <h3>WhatsApp digest</h3>
+          <p className="muted">
+            Off by default. JobSeeker reads only the chats you select, from WhatsApp Web or an
+            export folder. It never sends a message.
+          </p>
+          {connectors.find((item) => item.id === "whatsapp")?.detail ? (
+            <p>{connectors.find((item) => item.id === "whatsapp")?.detail}</p>
+          ) : null}
+          {data?.settings.whatsappDigestEnabled ? (
+            <p>Digest is on for {(data.settings.whatsappChats ?? []).join(", ") || "no chats"}.</p>
+          ) : (
+            <p>Digest is off.</p>
+          )}
+          <label className="field">
+            WhatsApp export folder
+            <input
+              value={whatsappExportDir}
+              onChange={(event) => setWhatsappExportDir(event.target.value)}
+              placeholder="Optional folder of WhatsApp chat exports"
+            />
+          </label>
+          <button
+            className="btn ghost"
+            onClick={() =>
+              void api("/v1/settings", {
+                method: "PUT",
+                body: JSON.stringify({ whatsappExportDir }),
+              })
+                .then(() =>
+                  api<{ chats: string[]; detail: string }>("/v1/channels/whatsapp/preview", {
+                    method: "POST",
+                  }),
+                )
+                .then((preview) => {
+                  setWhatsappChoices(preview.chats);
+                  setChannelError(null);
+                  setSaved(preview.detail);
+                })
+                .catch((err: unknown) =>
+                  setChannelError(errorMessage(err, "Could not list WhatsApp chats")),
+                )
+            }
+          >
+            List chats for consent
+          </button>
+          {whatsappChoices.length ? (
+            <fieldset className="stack">
+              <legend>Chats JobSeeker may read</legend>
+              {whatsappChoices.map((chat) => (
+                <label key={chat} className="field">
+                  <input
+                    type="checkbox"
+                    checked={whatsappSelected.includes(chat)}
+                    onChange={(event) =>
+                      setWhatsappSelected((current) =>
+                        event.target.checked
+                          ? [...current, chat]
+                          : current.filter((item) => item !== chat),
+                      )
+                    }
+                  />
+                  {chat}
+                </label>
+              ))}
+              <button
+                className="btn primary"
+                onClick={() =>
+                  void api("/v1/channels/whatsapp/consent", {
+                    method: "POST",
+                    body: JSON.stringify({ chats: whatsappSelected, exportDir: whatsappExportDir }),
+                  })
+                    .then(() => {
+                      setChannelError(null);
+                      setSaved("WhatsApp consent saved. Only the selected chats will be read.");
+                      return load();
+                    })
+                    .catch((err: unknown) =>
+                      setChannelError(errorMessage(err, "Could not save WhatsApp consent")),
+                    )
+                }
+              >
+                Confirm consent for selected chats
+              </button>
+            </fieldset>
+          ) : null}
+          {data?.settings.whatsappDigestEnabled ? (
+            <button
+              className="btn ghost"
+              onClick={() =>
+                void api("/v1/channels/whatsapp/disable", { method: "POST" })
+                  .then(() => {
+                    setWhatsappSelected([]);
+                    setChannelError(null);
+                    setSaved("WhatsApp digest turned off and consent cleared.");
+                    return load();
+                  })
+                  .catch((err: unknown) =>
+                    setChannelError(errorMessage(err, "Could not turn off the WhatsApp digest")),
+                  )
+              }
+            >
+              Turn off WhatsApp digest
+            </button>
+          ) : null}
+          <button
+            className="btn ghost"
+            onClick={() =>
+              void api<{ detail: string }>("/v1/channels/whatsapp/check", { method: "POST" })
+                .then((result) => {
+                  setChannelError(null);
+                  setSaved(result.detail);
+                  return api<typeof connectors>("/v1/connectors").then(setConnectors);
+                })
+                .catch((err: unknown) =>
+                  setChannelError(errorMessage(err, "Could not check WhatsApp")),
+                )
+            }
+          >
+            Check WhatsApp digest
+          </button>
+          {channelError ? <p className="banner error">{channelError}</p> : null}
+          <p className="muted">
+            Data stays on this device except calls to the AI provider you choose, which are redacted
+            unless you turn redaction off for that provider.
+          </p>
+        </section>
+      ) : null}
       {pendingRedactionOff ? (
         <ConfirmDialog
           title={`Turn off redaction for ${pendingRedactionOff}?`}

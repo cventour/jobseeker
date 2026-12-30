@@ -92,6 +92,8 @@ v2 does not use the Chrome extension or the AppleScript bridge. Sign in to Linke
 
 kiosk1 r11 measured `8096d29`, before the sidecar was started ahead of WebView2. On that build, setup finished at 4.95 to 12.00 s across five launches and at 19.08 s on the first launch after a reboot. The daemon became healthy 2 to 8 s after the web view, and Today became interactive at 9.3 to 18.6 s, or 31.85 s after the reboot. The setup marker on that build was written after Tauri had already created the WebView2 window, so those setup times include window creation.
 
+`JOBSEEKER_FORCE_GPU=1` keeps GPU rendering on a virtual display, and `JOBSEEKER_FORCE_GPU=0` forces software rendering. `JOBSEEKER_WEBVIEW_FLAGS` appends extra WebView2 arguments without a rebuild. The chosen mode is written to `startup-webview-mode` in the v2 home folder.
+
 The sidecar is a copy of the Node binary, about 122 MB on Linux. The daemon bundle is about 1.0 MB. kiosk1 already excludes `C:\` from Defender, so the remaining pre-setup gap is not a Defender scan. The shell writes `startup-entry-ms` at process entry, shows a native Starting window on Windows, and starts the sidecar on a background thread so WebView2 creation does not wait for Node. Each startup marker is written once per launch. Later daemon health checks leave `startup-daemon-ms` unchanged.
 
 Windows CI on `9f9e8bc` reached the first interactive screen in 9725 ms. The split was: process entry at 0 ms, setup began at 9516 ms, setup finished at 9520 ms, the web view loaded at 9653 ms, and Today became interactive at 9725 ms. The daemon marker on that run read 9733 ms because a later health check overwrote the first value. Almost all of the runner time is still WebView2 window creation before the setup hook.
