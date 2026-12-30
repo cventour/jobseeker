@@ -119,7 +119,7 @@ function sampleLinux(rootPid) {
 }
 
 const samples = [];
-for (const atMs of [15000, 30000, 45000]) {
+for (const atMs of [15000, 30000, 45000, 60000]) {
   await new Promise((resolve) => setTimeout(resolve, 15000));
   if (child.exitCode != null) {
     throw new Error(`Desktop process exited before the ${atMs / 1000}s memory sample`);

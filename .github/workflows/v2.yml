@@ -62,8 +62,8 @@ jobs:
             --daemon apps/desktop/src-tauri/resources/daemon.mjs
 
   macos:
-    # macos-26 is used because macos-15 was not acquired for aa40af7.
-    runs-on: macos-26
+    # macos-26 sat queued for 15 minutes and was cancelled on 9f9e8bc, ec941b6, and cf2f287.
+    runs-on: macos-latest
     defaults:
       run:
         working-directory: v2

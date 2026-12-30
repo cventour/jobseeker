@@ -801,6 +801,7 @@ pub fn run() {
             watch_daemon(app.handle().clone());
             watch_daemon_ready(app.handle().clone());
             fit_window_to_work_area(app.handle());
+            set_webview_memory(app.handle(), true, false);
             write_startup_marker("startup-setup-ms");
             Ok(())
         })
@@ -819,7 +820,8 @@ pub fn run() {
                     fit_window_to_work_area(window.app_handle());
                     splash::close();
                 }
-                set_webview_memory(window.app_handle(), false, false);
+                let startup_trim = process_started().elapsed() < Duration::from_secs(20);
+                set_webview_memory(window.app_handle(), startup_trim, false);
                 schedule_idle_memory(window.app_handle().clone());
             }
             if matches!(event, WindowEvent::Focused(false)) {
