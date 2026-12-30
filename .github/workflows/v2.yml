@@ -62,8 +62,8 @@ jobs:
             --daemon apps/desktop/src-tauri/resources/daemon.mjs
 
   macos:
-    # macos-15 is used because macos-26 was cancelled for hosted-runner capacity on 44fd677.
-    runs-on: macos-15
+    # macos-26 is used because macos-15 was not acquired for aa40af7.
+    runs-on: macos-26
     defaults:
       run:
         working-directory: v2
