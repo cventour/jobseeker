@@ -517,13 +517,7 @@ fn connect_daemon(app: &tauri::AppHandle) -> Result<DaemonConnection, String> {
         match read_token() {
             Ok(token) => {
                 if daemon_healthy(&token) {
-                    let marker = home_dir().join("startup-daemon-ms");
-                    if !marker.exists() {
-                        let _ = fs::write(
-                            &marker,
-                            process_started().elapsed().as_millis().to_string(),
-                        );
-                    }
+                    write_startup_marker("startup-daemon-ms");
                     return Ok(DaemonConnection {
                         base_url: "http://127.0.0.1:47821".into(),
                         token,
@@ -549,6 +543,29 @@ fn process_started() -> Instant {
     *START.get_or_init(Instant::now)
 }
 
+fn write_startup_marker(name: &str) {
+    let path = home_dir().join(name);
+    if path.exists() {
+        return;
+    }
+    let _ = fs::write(path, process_started().elapsed().as_millis().to_string());
+}
+
+fn watch_daemon_ready(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        for _ in 0..300 {
+            if let Ok(token) = read_token() {
+                if daemon_healthy(&token) {
+                    write_startup_marker("startup-daemon-ms");
+                    return;
+                }
+            }
+            spawn_daemon(&app);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
+
 #[tauri::command]
 fn mark_ready() -> Result<(), String> {
     let path = home_dir().join("startup-ready");
@@ -566,11 +583,18 @@ pub fn run() {
         .setup(|app| {
             #[cfg(windows)]
             app.manage(KillOnCloseJob(Mutex::new(None)));
-            fit_window_to_work_area(app.handle());
             spawn_daemon(app.handle());
             watch_daemon(app.handle().clone());
+            watch_daemon_ready(app.handle().clone());
+            fit_window_to_work_area(app.handle());
+            write_startup_marker("startup-setup-ms");
             let _ = fs::remove_file(home_dir().join("startup-ready"));
             Ok(())
+        })
+        .on_page_load(|_webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                write_startup_marker("startup-webview-ms");
+            }
         })
         .on_window_event(|window, event| {
             if matches!(event, WindowEvent::Focused(true)) {

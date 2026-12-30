@@ -26,13 +26,21 @@ while (Date.now() < deadline && !fs.existsSync(marker)) {
 }
 const wallMs = Date.now() - started;
 const reported = fs.existsSync(marker) ? Number(fs.readFileSync(marker, "utf8")) : NaN;
-const daemonMarker = path.join(home, "startup-daemon-ms");
-const daemonMs = fs.existsSync(daemonMarker) ? Number(fs.readFileSync(daemonMarker, "utf8")) : null;
+const readMarker = (name) => {
+  const file = path.join(home, name);
+  return fs.existsSync(file) ? Number(fs.readFileSync(file, "utf8")) : null;
+};
+const daemonMs = readMarker("startup-daemon-ms");
+const setupMs = readMarker("startup-setup-ms");
+const webviewMs = readMarker("startup-webview-ms");
 child.kill();
 if (!Number.isFinite(reported)) {
   throw new Error(`Desktop UI did not become ready within 15s (wall ${wallMs} ms)`);
 }
-console.log(JSON.stringify({ wallMs, reportedMs: reported, daemonMs, home }));
+console.log(JSON.stringify({ wallMs, reportedMs: reported, daemonMs, setupMs, webviewMs, home }));
+console.log(
+  `daemon healthy at ${daemonMs ?? "unknown"} ms; first interactive at ${reported} ms; setup ${setupMs ?? "unknown"} ms; webview ${webviewMs ?? "unknown"} ms`,
+);
 if (reported > 3000) {
   throw new Error(
     `Cold start to the first interactive screen took ${reported} ms; target is 3000 ms`,
