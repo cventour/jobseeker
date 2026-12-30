@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 import { CalendarConnector } from "../src/connectors/calendar.js";
 import { beginGoogleConnect, googleConnectStatus } from "../src/connectors/connect.js";
 import { GmailConnector } from "../src/connectors/gmail.js";
-import { CALENDAR_SCOPE, GMAIL_SCOPE, startLoopback } from "../src/connectors/google-oauth.js";
+import {
+  CALENDAR_SCOPE,
+  GMAIL_SCOPE,
+  exchangeGoogleCode,
+  startLoopback,
+} from "../src/connectors/google-oauth.js";
 import { writeTokens } from "../src/connectors/google-session.js";
 import { isCloudProvider, redactionEnabled } from "../src/providers/cloud-redact.js";
 import { applySettingsPatch, loadSettings } from "../src/settings.js";
@@ -184,11 +189,66 @@ describe("slice A review fixes", () => {
   });
 
   it("ignores a wrong OAuth state and times out a loopback listener", async () => {
-    const loopback = await startLoopback(40);
+    const loopback = await startLoopback(5000);
     const bad = await fetch(`${loopback.redirectUri}?state=wrong&code=abc`);
     expect(bad.status).toBe(400);
-    await expect(loopback.waitForCode()).rejects.toThrow(/timed out/);
+    const good = await fetch(
+      `${loopback.redirectUri}?state=${encodeURIComponent(loopback.state)}&code=abc`,
+    );
+    expect(good.status).toBe(200);
+    await expect(loopback.waitForCode()).resolves.toBe("abc");
     loopback.close();
+
+    const timed = await startLoopback(40);
+    await expect(timed.waitForCode()).rejects.toThrow(/timed out/);
+    timed.close();
+  });
+
+  it("revokes the Google token on disconnect and sends an optional client secret", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    try {
+      await writeTokens(runtime.secrets, "gmail", {
+        accessToken: "access",
+        refreshToken: "refresh-token",
+        expiry: Date.now() + 3600_000,
+        scope: GMAIL_SCOPE,
+        tokenType: "Bearer",
+      });
+      const revoked: string[] = [];
+      await disconnectGoogle(runtime.secrets, "gmail", (async (input: RequestInfo | URL) => {
+        revoked.push(String(input));
+        return new Response("{}", { status: 200 });
+      }) as typeof fetch);
+      expect(revoked.some((url) => url.includes("oauth2.googleapis.com/revoke"))).toBe(true);
+      expect(revoked.some((url) => url.includes("refresh-token"))).toBe(true);
+      expect(await runtime.secrets.get("oauth:gmail")).toBeNull();
+
+      let body = "";
+      await exchangeGoogleCode(
+        {
+          clientId: "client",
+          clientSecret: "secret-from-keychain",
+          code: "code",
+          redirectUri: "http://127.0.0.1:9/oauth/callback",
+          verifier: "verifier",
+        },
+        (async (_input: RequestInfo | URL, init?: RequestInit) => {
+          body = String(init?.body ?? "");
+          return new Response(
+            JSON.stringify({
+              access_token: "a",
+              refresh_token: "r",
+              scope: GMAIL_SCOPE,
+              expires_in: 3600,
+            }),
+            { status: 200 },
+          );
+        }) as typeof fetch,
+      );
+      expect(body).toContain("client_secret=secret-from-keychain");
+    } finally {
+      cleanup();
+    }
   });
 
   it("keeps only one in-flight connect per connector", async () => {
@@ -264,6 +324,21 @@ describe("slice A review fixes", () => {
       });
       expect(ack.status).toBe(200);
       expect(loadSettings(runtime.store).redactionAck.anthropic).toBeUndefined();
+      applySettingsPatch(runtime.store, {
+        taskModels: {
+          cvFit: { provider: "anthropic", model: "claude", tier: "strong" },
+          morningBrief: { provider: "openai", model: "gpt", tier: "fast" },
+        },
+      });
+      const preview = await fetch(`${base}/v1/redaction/preview`, { headers: auth });
+      const payload = (await preview.json()) as {
+        providers: Array<{ provider: string; required: boolean }>;
+      };
+      expect(payload.providers.map((item) => item.provider).sort()).toEqual([
+        "anthropic",
+        "openai",
+      ]);
+      expect(payload.providers.every((item) => item.required)).toBe(true);
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
