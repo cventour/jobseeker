@@ -76,7 +76,15 @@ export function TodayPage({
     setData(await api<TodayData>("/v1/today"));
     const connectors =
       await api<Array<{ id: string; label: string; connected: boolean }>>("/v1/connectors");
-    setChannels(connectors.filter((item) => item.id === "gmail" || item.id === "calendar"));
+    setChannels(
+      connectors.filter(
+        (item) =>
+          item.id === "gmail" ||
+          item.id === "calendar" ||
+          item.id === "linkedin" ||
+          item.id === "whatsapp",
+      ),
+    );
   };
   useEffect(() => {
     void load();

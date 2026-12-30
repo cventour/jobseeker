@@ -85,6 +85,7 @@ export async function openBrowserProfile(
     channel: browser.executablePath ? undefined : browser.channel,
     executablePath: browser.executablePath,
     acceptDownloads: false,
+    serviceWorkers: "block",
     args: ["--disable-dev-shm-usage"],
   });
 }

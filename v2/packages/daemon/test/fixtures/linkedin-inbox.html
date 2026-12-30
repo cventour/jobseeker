@@ -1,20 +1,43 @@
 <!doctype html>
 <html>
   <body>
+    <script>
+      window.__como = { session_key: "should-not-trigger-login" };
+    </script>
     <ul class="msg-conversations-container__conversations-list">
-      <li class="msg-conversation-listitem" data-jobseeker-thread data-jobseeker-unread="true">
-        <span class="msg-conversation-card__participant-names" data-jobseeker-name>Priya Shah</span>
-        <p class="msg-conversation-card__message-snippet" data-jobseeker-preview>
-          Are you free Thursday to talk about the security architect role?
-        </p>
+      <li class="msg-conversation-listitem msg-conversation-card--unread">
+        <div class="msg-conversation-listitem__link" aria-label="Open conversation with Priya Shah">
+          <h3
+            class="msg-conversation-listitem__participant-names msg-conversation-card__participant-names"
+          >
+            <span class="truncate">
+              <span>Priya Shah</span>
+            </span>
+          </h3>
+          <p class="msg-conversation-card__message-snippet">
+            <span class="msg-conversation-card__message-snippet-body">
+              Are you free Thursday to talk about the security architect role?
+            </span>
+          </p>
+          <time class="msg-conversation-listitem__time-stamp">9:14 AM</time>
+        </div>
       </li>
-      <li class="msg-conversation-listitem" data-jobseeker-thread>
-        <span class="msg-conversation-card__participant-names" data-jobseeker-name
-          >Alex Recruiter</span
+      <li class="msg-conversation-listitem">
+        <div
+          class="msg-conversation-listitem__link"
+          aria-label="Open conversation with Alex Recruiter"
         >
-        <p class="msg-conversation-card__message-snippet" data-jobseeker-preview>
-          Thanks for applying to Northwind.
-        </p>
+          <h3
+            class="msg-conversation-listitem__participant-names msg-conversation-card__participant-names"
+          >
+            <span>
+              <span>Alex Recruiter</span>
+            </span>
+          </h3>
+          <p class="msg-conversation-card__message-snippet">
+            <span>Thanks for applying to Northwind.</span>
+          </p>
+        </div>
       </li>
     </ul>
   </body>

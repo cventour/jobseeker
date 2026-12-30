@@ -134,7 +134,11 @@ export function modelProviderMismatchMessage(provider: string, model: string): s
   return `${model} isn't ${article} ${label} model. Pick ${article} ${label} model.`;
 }
 
-export function applySettingsPatch(store: JobStore, patch: SettingsPatch): AppSettings {
+export function applySettingsPatch(
+  store: JobStore,
+  patch: SettingsPatch &
+    Partial<Pick<AppSettings, "whatsappDigestEnabled" | "whatsappChats" | "whatsappConsentAt">>,
+): AppSettings {
   const current = loadSettings(store);
   const next: AppSettings = {
     ...current,

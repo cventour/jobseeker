@@ -65,6 +65,57 @@ export function mergeSuggestions(store: JobStore): MergeSuggestion[] {
   return suggestions;
 }
 
+export interface UnmatchedThread {
+  id: string;
+  channel: string;
+  subject: string;
+  preview: string;
+  lastMessageAt: string | null;
+}
+
+export function unmatchedThreads(store: JobStore): UnmatchedThread[] {
+  return store
+    .listConversations()
+    .filter(
+      (conversation) =>
+        (conversation.channel === "linkedin" || conversation.channel === "whatsapp") &&
+        !conversation.contact_id,
+    )
+    .map((conversation) => ({
+      id: conversation.id,
+      channel: conversation.channel,
+      subject: conversation.subject ?? "Unnamed thread",
+      preview: store.listMessages(conversation.id).at(-1)?.body ?? "",
+      lastMessageAt: conversation.last_message_at,
+    }));
+}
+
+export function attachUnmatchedThread(
+  store: JobStore,
+  conversationId: string,
+  contactId: string,
+): UnmatchedThread {
+  const conversation = store.listConversations().find((row) => row.id === conversationId);
+  if (!conversation) throw new Error("Thread not found");
+  if (conversation.channel !== "linkedin" && conversation.channel !== "whatsapp") {
+    throw new Error("Only unmatched chat threads can be attached here");
+  }
+  const contact = store.getContact(contactId);
+  if (!contact) throw new Error("Contact not found");
+  store.upsertConversation({
+    id: conversation.id,
+    channel: conversation.channel,
+    contact_id: contact.id,
+  });
+  return {
+    id: conversation.id,
+    channel: conversation.channel,
+    subject: conversation.subject ?? "Unnamed thread",
+    preview: store.listMessages(conversation.id).at(-1)?.body ?? "",
+    lastMessageAt: conversation.last_message_at,
+  };
+}
+
 export function openMerges(
   store: JobStore,
 ): Array<{ id: string; keptId: string; absorbedName: string | null }> {

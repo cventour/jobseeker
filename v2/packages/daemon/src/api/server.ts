@@ -54,7 +54,15 @@ import { buildRedactionPreview } from "../providers/preview.js";
 import { assertPublicHttpsUrl } from "../browser/hosts.js";
 import { inspectV07 } from "../import/inspect.js";
 import { roleView, todayView } from "../views.js";
-import { mergeContacts, mergeSuggestions, openMerges, peopleView, undoMerge } from "../people.js";
+import {
+  attachUnmatchedThread,
+  mergeContacts,
+  mergeSuggestions,
+  openMerges,
+  peopleView,
+  undoMerge,
+  unmatchedThreads,
+} from "../people.js";
 import type { Runtime } from "../runtime.js";
 import { writePrivateFile } from "../paths.js";
 
@@ -395,7 +403,19 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       people: peopleView(store),
       suggestions: mergeSuggestions(store),
       merges: openMerges(store),
+      unmatched: unmatchedThreads(store),
     };
+  }
+  if (method === "POST" && url.pathname === "/v1/people/unmatched/attach") {
+    const body = (await readBody(req)) as { conversationId?: unknown; contactId?: unknown };
+    if (typeof body.conversationId !== "string" || typeof body.contactId !== "string") {
+      throw badRequest("Attach needs a thread and a person");
+    }
+    try {
+      return attachUnmatchedThread(store, body.conversationId, body.contactId);
+    } catch (error) {
+      throw badRequest(error instanceof Error ? error.message : "Could not attach the thread");
+    }
   }
   if (method === "POST" && url.pathname === "/v1/people/merge") {
     const body = (await readBody(req)) as { leftId?: unknown; rightId?: unknown };
@@ -501,11 +521,27 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     }
     const chats = body.chats.map((chat) => String(chat).trim()).filter(Boolean);
     if (chats.length === 0) throw badRequest("Choose at least one WhatsApp chat");
+    const exportDir = typeof body.exportDir === "string" ? body.exportDir.trim() : "";
+    if (exportDir) {
+      try {
+        const { resolveExportDir } = await import("../channels/export-dir.js");
+        resolveExportDir(exportDir);
+      } catch (error) {
+        throw badRequest(error instanceof Error ? error.message : "Invalid WhatsApp export folder");
+      }
+    }
     return applySettingsPatch(store, {
       whatsappDigestEnabled: true,
       whatsappChats: chats,
-      whatsappExportDir: typeof body.exportDir === "string" ? body.exportDir : undefined,
+      whatsappExportDir: exportDir || undefined,
       whatsappConsentAt: new Date().toISOString(),
+    });
+  }
+  if (method === "POST" && url.pathname === "/v1/channels/whatsapp/disable") {
+    return applySettingsPatch(store, {
+      whatsappDigestEnabled: false,
+      whatsappChats: [],
+      whatsappConsentAt: "",
     });
   }
   if (method === "POST" && url.pathname === "/v1/channels/whatsapp/check") {
@@ -648,7 +684,23 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     return { keysPresent: keys, secretsBackend: runtime.secrets.backend };
   }
   if (method === "PUT" && url.pathname === "/v1/settings") {
-    const patch = SettingsPatchSchema.parse(await readBody(req));
+    const raw = await readBody(req);
+    if (raw && typeof raw === "object") {
+      for (const key of ["whatsappDigestEnabled", "whatsappChats", "whatsappConsentAt"]) {
+        if (key in raw) {
+          throw badRequest("WhatsApp consent can only be changed from the consent screen");
+        }
+      }
+    }
+    const patch = SettingsPatchSchema.parse(raw);
+    if (patch.whatsappExportDir?.trim()) {
+      try {
+        const { resolveExportDir } = await import("../channels/export-dir.js");
+        resolveExportDir(patch.whatsappExportDir);
+      } catch (error) {
+        throw badRequest(error instanceof Error ? error.message : "Invalid WhatsApp export folder");
+      }
+    }
     if (patch.taskModels) {
       for (const choice of Object.values(patch.taskModels)) {
         if (!choice) continue;

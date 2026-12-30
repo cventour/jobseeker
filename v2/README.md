@@ -82,7 +82,11 @@ LinkedIn messages are read from the inbox list in the same browser profile. JobS
 
 ## Moving from v0.7
 
-`jobseeker import-v07 <data-dir>` still imports the v0.7 Markdown tables. v2 does not use the Chrome extension or the AppleScript bridge. Sign in to LinkedIn and WhatsApp once in the JobSeeker browser profile from Settings. The extension is no longer needed.
+v0.7 keeps the live search in the `data/` folder of that install: Markdown tables such as `contacts.md`, `applications/`, `proposals/`, `tasks.md`, and `communications.md`. `data/.example/` is only the committed sample schema.
+
+Import that folder with `jobseeker import-v07 <data-dir>`, or use Import on the empty Today screen, Onboarding, or Settings. The importer is one-way and does not change the v0.7 files.
+
+v2 does not use the Chrome extension or the AppleScript bridge. Sign in to LinkedIn and WhatsApp once in the JobSeeker browser profile from Settings. After the import, the old Chrome extension can be removed.
 
 ## Desktop cold start
 

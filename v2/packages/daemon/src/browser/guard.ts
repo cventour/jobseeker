@@ -5,6 +5,9 @@ import type { BrowserContext, Page, Route } from "playwright";
  * Every non-GET request is aborted, including form posts, fetch/XHR writes,
  * and beacons. No board on the allowlist needs a write during a sweep:
  * sign-in happens earlier in the headed profile, and job pages are read with GET.
+ * Service workers are blocked on the persistent context so they cannot bypass
+ * this route. Playwright does not route WebSockets; chat checks still never
+ * open a thread, which is what would mark a conversation read.
  */
 const WRITE_ALLOWLIST: string[] = [];
 

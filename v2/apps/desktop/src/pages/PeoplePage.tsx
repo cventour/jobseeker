@@ -16,12 +16,20 @@ interface PeoplePayload {
   people: Person[];
   suggestions: Array<{ leftId: string; rightId: string; email: string; reason: string }>;
   merges: Array<{ id: string; keptId: string; absorbedName: string | null }>;
+  unmatched: Array<{
+    id: string;
+    channel: string;
+    subject: string;
+    preview: string;
+    lastMessageAt: string | null;
+  }>;
 }
 
 export function PeoplePage() {
   const [data, setData] = useState<PeoplePayload | null>(null);
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [attachTo, setAttachTo] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
   const load = async () => setData(await api<PeoplePayload>("/v1/people"));
   useEffect(() => {
@@ -78,6 +86,56 @@ export function PeoplePage() {
               >
                 Merge
               </button>
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {(data.unmatched ?? []).length ? (
+        <section className="card stack">
+          <h2>Unmatched</h2>
+          <p className="muted">
+            These chat threads stayed on this machine because they did not match a person. Attach
+            one before it can appear in a cloud brief.
+          </p>
+          {data.unmatched.map((thread) => (
+            <div key={thread.id} className="stack">
+              <p>
+                <strong>{thread.subject}</strong> · {thread.channel}
+              </p>
+              <p className="muted">{thread.preview || "No preview recorded"}</p>
+              <div className="field-row">
+                <select
+                  value={attachTo[thread.id] ?? ""}
+                  onChange={(event) =>
+                    setAttachTo((current) => ({ ...current, [thread.id]: event.target.value }))
+                  }
+                >
+                  <option value="">Choose a person</option>
+                  {data.people.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.name ?? person.email ?? "Unnamed contact"}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn ghost"
+                  disabled={!attachTo[thread.id]}
+                  onClick={() =>
+                    void api("/v1/people/unmatched/attach", {
+                      method: "POST",
+                      body: JSON.stringify({
+                        conversationId: thread.id,
+                        contactId: attachTo[thread.id],
+                      }),
+                    }).then(() => {
+                      setMessage("Thread attached. Names were not guessed.");
+                      return load();
+                    })
+                  }
+                >
+                  Attach
+                </button>
+              </div>
             </div>
           ))}
         </section>

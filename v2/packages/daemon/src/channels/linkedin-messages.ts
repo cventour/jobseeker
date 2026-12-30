@@ -1,3 +1,5 @@
+import { stripScriptsAndStyles, textByClass, textContent } from "./html-text.js";
+
 export interface ThreadPreview {
   name: string;
   preview: string;
@@ -11,31 +13,17 @@ export interface InboxParse {
   detail: string;
 }
 
-function textOf(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function decode(value: string): string {
-  return value
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+function usableName(value: string): string {
+  return value.replace(/^Open conversation with\s+/i, "").trim();
 }
 
 export function parseLinkedInInbox(html: string, url = ""): InboxParse {
-  const lower = `${url}\n${html}`.toLowerCase();
+  const visible = stripScriptsAndStyles(html);
+  const lower = `${url}\n${visible}`.toLowerCase();
+  const hasInbox = /msg-conversation-listitem/.test(visible);
   if (
     /\/login|\/checkpoint|authwall|session_key|sign in to linkedin|join linkedin/.test(lower) &&
-    !/msg-conversation-listitem|data-jobseeker-thread/.test(lower)
+    !hasInbox
   ) {
     return {
       state: "login",
@@ -45,22 +33,21 @@ export function parseLinkedInInbox(html: string, url = ""): InboxParse {
   }
 
   const threads: ThreadPreview[] = [];
-  const blocks = html.split(/<li\b[^>]*(?:msg-conversation-listitem|data-jobseeker-thread)[^>]*>/i);
+  const blocks = visible.split(/<li\b[^>]*msg-conversation-listitem[^>]*>/i);
   for (const block of blocks.slice(1)) {
     const chunk = block.split(/<\/li>/i)[0] ?? "";
-    const name =
-      decode(
-        chunk.match(
-          /(?:msg-conversation-card__participant-names|data-jobseeker-name)[^>]*>([\s\S]*?)</i,
-        )?.[1] ?? "",
-      ) || decode(chunk.match(/aria-label="([^"]+)"/i)?.[1] ?? "");
-    const preview = decode(
-      chunk.match(
-        /(?:msg-conversation-card__message-snippet|data-jobseeker-preview)[^>]*>([\s\S]*?)</i,
-      )?.[1] ?? "",
+    const name = usableName(
+      textByClass(chunk, [
+        "msg-conversation-listitem__participant-names",
+        "msg-conversation-card__participant-names",
+      ]),
     );
+    const preview = textByClass(chunk, [
+      "msg-conversation-card__message-snippet",
+      "msg-conversation-listitem__message-snippet",
+    ]);
     if (!name) continue;
-    const unread = /unread|msg-conversation-card--unread|data-jobseeker-unread="true"/i.test(chunk);
+    const unread = /unread|msg-conversation-card--unread/i.test(chunk);
     threads.push({
       name,
       preview,
@@ -70,7 +57,7 @@ export function parseLinkedInInbox(html: string, url = ""): InboxParse {
   }
 
   if (threads.length === 0) {
-    const plain = textOf(html);
+    const plain = textContent(visible);
     if (/messaging|inbox/i.test(plain) && plain.length > 40) {
       return {
         state: "layout",

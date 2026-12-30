@@ -46,6 +46,12 @@ export async function runMorningBrief(
     approvals: store.listApprovals().filter((a) => a.status === "pending"),
     conversations: store
       .listConversations()
+      .filter((conversation) => {
+        if (conversation.channel === "linkedin" || conversation.channel === "whatsapp") {
+          return Boolean(conversation.contact_id);
+        }
+        return true;
+      })
       .slice(0, 8)
       .map((conversation) => ({
         channel: conversation.channel,

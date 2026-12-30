@@ -793,6 +793,14 @@ export function SettingsPage({
           Off by default. JobSeeker reads only the chats you select, from WhatsApp Web or an export
           folder. It never sends a message.
         </p>
+        {connectors.find((item) => item.id === "whatsapp")?.detail ? (
+          <p>{connectors.find((item) => item.id === "whatsapp")?.detail}</p>
+        ) : null}
+        {data?.settings.whatsappDigestEnabled ? (
+          <p>Digest is on for {(data.settings.whatsappChats ?? []).join(", ") || "no chats"}.</p>
+        ) : (
+          <p>Digest is off.</p>
+        )}
         <label className="field">
           WhatsApp export folder
           <input
@@ -865,6 +873,41 @@ export function SettingsPage({
             </button>
           </fieldset>
         ) : null}
+        {data?.settings.whatsappDigestEnabled ? (
+          <button
+            className="btn ghost"
+            onClick={() =>
+              void api("/v1/channels/whatsapp/disable", { method: "POST" })
+                .then(() => {
+                  setWhatsappSelected([]);
+                  setChannelError(null);
+                  setSaved("WhatsApp digest turned off and consent cleared.");
+                  return load();
+                })
+                .catch((err: unknown) =>
+                  setChannelError(errorMessage(err, "Could not turn off the WhatsApp digest")),
+                )
+            }
+          >
+            Turn off WhatsApp digest
+          </button>
+        ) : null}
+        <button
+          className="btn ghost"
+          onClick={() =>
+            void api<{ detail: string }>("/v1/channels/whatsapp/check", { method: "POST" })
+              .then((result) => {
+                setChannelError(null);
+                setSaved(result.detail);
+                return api<typeof connectors>("/v1/connectors").then(setConnectors);
+              })
+              .catch((err: unknown) =>
+                setChannelError(errorMessage(err, "Could not check WhatsApp")),
+              )
+          }
+        >
+          Check WhatsApp digest
+        </button>
         {channelError ? <p className="banner error">{channelError}</p> : null}
         <p className="muted">
           Data stays on this device except calls to the AI provider you choose, which are redacted

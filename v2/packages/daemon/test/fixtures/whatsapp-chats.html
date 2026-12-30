@@ -2,13 +2,20 @@
 <html>
   <body>
     <div id="pane-side">
-      <div role="listitem" data-jobseeker-chat data-jobseeker-unread="true">
-        <span data-jobseeker-name title="Priya Shah">Priya Shah</span>
-        <span data-jobseeker-preview>Can you send the updated CV?</span>
-      </div>
-      <div role="listitem" data-jobseeker-chat>
-        <span data-jobseeker-name title="Family group">Family group</span>
-        <span data-jobseeker-preview>Dinner at 8</span>
+      <div role="grid" aria-label="Chat list">
+        <div role="row">
+          <div role="gridcell">
+            <span dir="auto" title="Priya Shah">Priya Shah</span>
+            <span dir="auto">Can you send the updated CV?</span>
+            <span aria-label="1 unread message">1</span>
+          </div>
+        </div>
+        <div role="row">
+          <div role="gridcell">
+            <span dir="auto" title="Family group">Family group</span>
+            <span dir="rtl">Dinner at 8</span>
+          </div>
+        </div>
       </div>
     </div>
   </body>
