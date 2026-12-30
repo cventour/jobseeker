@@ -1,6 +1,6 @@
 import type { JobStore } from "../db/store.js";
 import { nowIso } from "../db/sqlite.js";
-import { DEFAULT_SETTINGS, saveSettings } from "../settings.js";
+import { loadSettings, saveSettings } from "../settings.js";
 
 export function storeIsEmpty(store: JobStore): boolean {
   return Object.values(store.counts()).every((count) => count === 0);
@@ -10,16 +10,31 @@ export function seedSample(store: JobStore): void {
   if (!storeIsEmpty(store)) {
     throw new Error("Sample data can only be loaded into an empty database");
   }
-  saveSettings(store, { ...DEFAULT_SETTINGS, displayName: "Alex Carter" });
+  const settings = loadSettings(store);
+  const sampleName = settings.displayName.trim() || "Alex Carter";
+  const sampleRoles =
+    settings.targetRoles.trim() || "Security Architect, Principal Security Architect";
+  if (!settings.displayName.trim() || !settings.targetRoles.trim()) {
+    saveSettings(store, {
+      ...settings,
+      displayName: sampleName,
+      targetRoles: sampleRoles,
+    });
+  }
+  const profile = store.getProfile();
   store.setProfile({
-    display_name: "Alex Carter",
-    cv_filename: "Security Architecture CV.pdf",
+    display_name: profile.display_name?.trim() || sampleName,
+    cv_filename: profile.cv_filename?.trim() || "Security Architecture CV.pdf",
     cv_text:
+      profile.cv_text?.trim() ||
       "Alex Carter. 12+ years cybersecurity architecture. Multi-cloud security governance across AWS and Azure. Zero Trust, IAM, threat modeling. Executive stakeholder communication.",
-    criteria_json: JSON.stringify({
-      roles: "Security Architect, Principal Security Architect",
-      locations: "Dubai, UAE; Remote",
-    }),
+    criteria_json:
+      profile.criteria_json && profile.criteria_json !== "{}"
+        ? profile.criteria_json
+        : JSON.stringify({
+            roles: sampleRoles,
+            locations: "Dubai, UAE; Remote",
+          }),
   });
 
   const northwind = store.upsertCompany({
