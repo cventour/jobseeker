@@ -71,3 +71,5 @@ npm test
 ## Code signing
 
 Signing is deferred. `tauri.conf.json` leaves macOS `signingIdentity` and Windows `certificateThumbprint` null. When certificates exist, set those fields and provide Apple notarization credentials in CI. Unsigned debug builds are enough for this phase.
+
+The Windows sidecar is a copy of `node.exe` whose PE subsystem is changed from console to GUI so the daemon does not open a console window. That patch invalidates the original Node signature. A future signing step must sign `jobseeker-daemon.exe` after the patch, and must not treat the upstream Node signature as intact.

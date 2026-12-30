@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{LogicalPosition, LogicalSize, Manager, RunEvent, WindowEvent};
@@ -36,6 +37,7 @@ fn assign_kill_on_close(child: &Child) -> Option<isize> {
     unsafe {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {
+            eprintln!("job object creation failed; sidecar kill-on-close is not guaranteed");
             return None;
         }
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -46,13 +48,26 @@ fn assign_kill_on_close(child: &Child) -> Option<isize> {
             &info as *const _ as *const _,
             std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
         );
-        if ok == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
+        if ok == 0 {
+            eprintln!("job object limit setup failed; sidecar kill-on-close is not guaranteed");
+            CloseHandle(job);
+            return None;
+        }
+        if AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
             eprintln!("job object assignment failed; sidecar kill-on-close is not guaranteed");
             CloseHandle(job);
             return None;
         }
         Some(job as isize)
     }
+}
+
+#[cfg(windows)]
+fn assign_child_to_existing_job(job: isize, child: &Child) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+    unsafe { AssignProcessToJobObject(job as _, child.as_raw_handle() as HANDLE) != 0 }
 }
 
 fn home_dir() -> PathBuf {
@@ -192,16 +207,37 @@ fn spawn_daemon(app: &tauri::AppHandle) {
     }
     if let Ok(child) = cmd.spawn() {
         #[cfg(windows)]
+        let mut child = child;
+        #[cfg(windows)]
         {
+            let mut in_job = false;
             if let Some(state) = app.try_state::<KillOnCloseJob>() {
                 let mut slot = state.0.lock().unwrap();
-                if slot.is_none() {
-                    if let Some(job) = assign_kill_on_close(&child) {
-                        *slot = Some(job);
+                if let Some(job) = *slot {
+                    in_job = assign_child_to_existing_job(job, &child);
+                    if !in_job {
+                        eprintln!(
+                            "second sidecar could not join the existing job object; stopping it"
+                        );
                     }
+                } else if let Some(job) = assign_kill_on_close(&child) {
+                    *slot = Some(job);
+                    in_job = true;
+                } else {
+                    eprintln!(
+                        "job object creation failed; sidecar kill-on-close is not guaranteed"
+                    );
                 }
-            } else if assign_kill_on_close(&child).is_none() {
+            } else if let Some(job) = assign_kill_on_close(&child) {
+                in_job = true;
+                let _ = job;
+            } else {
                 eprintln!("job object assignment failed; sidecar kill-on-close is not guaranteed");
+            }
+            if !in_job {
+                let _ = child.kill();
+                let _ = child.wait();
+                return;
             }
         }
         if let Some(state) = app.try_state::<DaemonChild>() {
@@ -229,13 +265,13 @@ fn fit_window_to_work_area(app: &tauri::AppHandle) {
     let inner = window.inner_size().ok();
     let outer = window.outer_size().ok();
     let deco_w = match (inner, outer) {
-        (Some(inner), Some(outer)) if outer.width >= inner.width => {
+        (Some(inner), Some(outer)) if outer.width > inner.width => {
             ((outer.width - inner.width) as f64) / scale
         }
         _ => 16.0,
     };
     let deco_h = match (inner, outer) {
-        (Some(inner), Some(outer)) if outer.height >= inner.height => {
+        (Some(inner), Some(outer)) if outer.height > inner.height => {
             ((outer.height - inner.height) as f64) / scale
         }
         _ => 40.0,
@@ -385,6 +421,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Focused(true)) {
+                static REFIT_AFTER_SHOW: AtomicBool = AtomicBool::new(false);
+                if !REFIT_AFTER_SHOW.swap(true, Ordering::SeqCst) {
+                    fit_window_to_work_area(window.app_handle());
+                }
+            }
             if matches!(
                 event,
                 WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed

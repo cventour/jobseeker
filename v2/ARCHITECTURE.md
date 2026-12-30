@@ -93,6 +93,7 @@ Windows signing hook:
 1. Set `bundle.windows.certificateThumbprint` or a signing command in CI.
 2. Timestamp with a public RFC 3161 server.
 3. Do not require a certificate for local or CI debug builds (`tauri build --debug`).
+4. Sign `jobseeker-daemon.exe` after the PE subsystem patch. Changing the bundled `node.exe` from a console process to a GUI process invalidates the upstream Node signature.
 
 ## What Phase 1 does not do
 

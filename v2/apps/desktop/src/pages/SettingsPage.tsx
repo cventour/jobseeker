@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { errorMessage } from "../lib/errors";
 
 interface SettingsPayload {
   settings: {
@@ -17,6 +18,7 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
   const [data, setData] = useState<SettingsPayload | null>(null);
   const [keys, setKeys] = useState<Record<string, string>>({});
   const [keysPresent, setKeysPresent] = useState<Record<string, boolean> | null>(null);
+  const [keysFailed, setKeysFailed] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [keyError, setKeyError] = useState<string | null>(null);
@@ -28,10 +30,14 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
   const loadKeys = async () => {
     const result = await api<{ keysPresent: Record<string, boolean> }>("/v1/settings/keys");
     setKeysPresent(result.keysPresent);
+    setKeysFailed(false);
   };
   const load = async () => {
     setData(await api<SettingsPayload>("/v1/settings"));
-    void loadKeys().catch((err: Error) => setKeyError(err.message));
+    void loadKeys().catch((err: unknown) => {
+      setKeysFailed(true);
+      setKeyError(errorMessage(err, "Couldn't check key"));
+    });
   };
   useEffect(() => {
     void load().catch((err: Error) => setError(err.message));
@@ -164,11 +170,13 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
             <input
               type="password"
               placeholder={
-                keysPresent == null
-                  ? "Checking key…"
-                  : keysPresent[provider]
-                    ? "Key stored"
-                    : "Paste API key"
+                keysFailed
+                  ? "Couldn't check key"
+                  : keysPresent == null
+                    ? "Checking key…"
+                    : keysPresent[provider]
+                      ? "Key stored"
+                      : "Paste API key"
               }
               value={keys[provider] ?? ""}
               onChange={(e) => setKeys({ ...keys, [provider]: e.target.value })}
@@ -268,7 +276,9 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
                       if (selected) setImportPath(selected);
                       setImportError(null);
                     })
-                    .catch((err: Error) => setImportError(err.message))
+                    .catch((err: unknown) =>
+                      setImportError(errorMessage(err, "Folder picker failed")),
+                    )
                 }
               >
                 Choose folder

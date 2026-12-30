@@ -113,6 +113,43 @@ describe("round 5 API validation", () => {
           (item: { relatedId?: string }) => item.relatedId === "appr_aegis",
         ),
       ).toBe(true);
+      expect(runtime.store.getSetting("migration:strippedFollowups")).toBe("1");
+
+      const later = JSON.parse(runtime.store.getSetting("lastBrief") ?? "{}") as {
+        needsYou: Array<{ relatedId?: string }>;
+      };
+      later.needsYou = later.needsYou.filter((item) => item.relatedId !== "appr_aegis");
+      runtime.store.setSetting("lastBrief", JSON.stringify(later));
+      const afterLaterBrief = todayView(runtime.store);
+      expect(
+        afterLaterBrief.brief.needsYou.some(
+          (item: { relatedId?: string }) => item.relatedId === "appr_aegis",
+        ),
+      ).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("restores a stripped follow-up whose approval was edited", () => {
+    const { runtime, cleanup } = tempRuntime();
+    try {
+      seedSample(runtime.store);
+      const brief = JSON.parse(runtime.store.getSetting("lastBrief") ?? "{}") as {
+        needsYou: Array<{ relatedId?: string }>;
+      };
+      brief.needsYou = brief.needsYou.filter((item) => item.relatedId !== "appr_aegis");
+      runtime.store.setSetting("lastBrief", JSON.stringify(brief));
+      const approval = runtime.store.getApproval("appr_aegis");
+      expect(approval).toBeTruthy();
+      runtime.store.updateApproval("appr_aegis", { status: "edited" });
+
+      const today = todayView(runtime.store);
+      expect(
+        today.brief.needsYou.some(
+          (item: { relatedId?: string }) => item.relatedId === "appr_aegis",
+        ),
+      ).toBe(true);
     } finally {
       cleanup();
     }

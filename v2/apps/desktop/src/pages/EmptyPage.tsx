@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../lib/api";
+import { errorMessage } from "../lib/errors";
 import { canPickFolder, pickFolder } from "../lib/folder";
 
 export function EmptyPage({ onLoaded }: { onLoaded: () => Promise<void> }) {
@@ -43,7 +44,7 @@ export function EmptyPage({ onLoaded }: { onLoaded: () => Promise<void> }) {
                       if (selected) setPath(selected);
                       setMessage(null);
                     })
-                    .catch((err: Error) => setMessage(err.message))
+                    .catch((err: unknown) => setMessage(errorMessage(err, "Folder picker failed")))
                 }
               >
                 Choose folder

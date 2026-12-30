@@ -26,7 +26,7 @@ function restoreStrippedFollowups(store: JobStore): void {
       .listApprovals()
       .find(
         (row) =>
-          row.status === "pending" &&
+          (row.status === "pending" || row.status === "edited") &&
           row.kind === "message" &&
           (row.related_id === task.related_id || row.related_id === task.id || row.id === task.id),
       );
@@ -54,10 +54,18 @@ function restoreStrippedFollowups(store: JobStore): void {
   store.setSetting("lastBrief", JSON.stringify(brief));
 }
 
+const STRIPPED_FOLLOWUP_MIGRATION = "1";
+
+function migrateStrippedFollowups(store: JobStore): void {
+  if (store.getSetting("migration:strippedFollowups") === STRIPPED_FOLLOWUP_MIGRATION) return;
+  restoreStrippedFollowups(store);
+  store.setSetting("migration:strippedFollowups", STRIPPED_FOLLOWUP_MIGRATION);
+}
+
 export function todayView(store: JobStore) {
   const settings = loadSettings(store);
   store.wakeDueSnoozes(zonedYmd(settings.timezone));
-  restoreStrippedFollowups(store);
+  migrateStrippedFollowups(store);
   const briefRaw = store.getSetting("lastBrief");
   const brief = briefRaw ? JSON.parse(briefRaw) : null;
   if (brief?.needsYou) {

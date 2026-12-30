@@ -65,6 +65,26 @@ export function TodayPage({
     void load();
   }, []);
 
+  useEffect(() => {
+    const closeMenus = (event: Event) => {
+      const target = event.target;
+      document.querySelectorAll("details.snooze-menu[open]").forEach((menu) => {
+        if (event.type === "keydown" || !(target instanceof Node) || !menu.contains(target)) {
+          menu.removeAttribute("open");
+        }
+      });
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenus(event);
+    };
+    document.addEventListener("mousedown", closeMenus);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", closeMenus);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
   const runNow = async () => {
     setBusy(true);
     try {
