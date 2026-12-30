@@ -11,6 +11,22 @@ import { loadSettings } from "./settings.js";
 import { logLine } from "./log.js";
 import { daemonJson, findRunningDaemon } from "./daemon-client.js";
 
+function watchParentProcess(): void {
+  const parent = Number(process.env.JOBSEEKER_PARENT_PID);
+  if (!Number.isInteger(parent) || parent <= 0) return;
+  const timer = setInterval(() => {
+    try {
+      process.kill(parent, 0);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EPERM") return;
+      clearInterval(timer);
+      process.kill(process.pid, "SIGTERM");
+    }
+  }, 500);
+  timer.unref();
+}
+
 function arg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
   if (idx >= 0) return process.argv[idx + 1];
@@ -64,6 +80,7 @@ async function main(): Promise<void> {
     });
     const uiDir = arg("--ui") ?? process.env.JOBSEEKER_V2_UI;
     const devUi = process.argv.includes("--dev-ui") || process.env.JOBSEEKER_V2_DEV_UI === "1";
+    watchParentProcess();
     await startApi(runtime, {
       port: Number(arg("--port") ?? process.env.JOBSEEKER_V2_PORT ?? DEFAULT_PORT),
       uiDir: devUi ? uiDir : undefined,

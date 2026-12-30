@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{Manager, RunEvent};
+use tauri::{LogicalSize, Manager, RunEvent, WindowEvent};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -20,6 +20,39 @@ struct DaemonConnection {
 }
 
 struct DaemonChild(Mutex<Option<Child>>);
+
+#[cfg(windows)]
+struct KillOnCloseJob(Mutex<Option<isize>>);
+
+#[cfg(windows)]
+fn assign_kill_on_close(child: &Child) -> Option<isize> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    unsafe {
+        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if job.is_null() {
+            return None;
+        }
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        let ok = SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const _,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        );
+        if ok == 0 || AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) == 0 {
+            CloseHandle(job);
+            return None;
+        }
+        Some(job as isize)
+    }
+}
 
 fn home_dir() -> PathBuf {
     if let Ok(override_home) = std::env::var("JOBSEEKER_V2_HOME") {
@@ -149,12 +182,35 @@ fn spawn_daemon(app: &tauri::AppHandle) {
     if let Ok(home) = std::env::var("JOBSEEKER_V2_HOME") {
         cmd.env("JOBSEEKER_V2_HOME", home);
     }
+    cmd.env("JOBSEEKER_PARENT_PID", std::process::id().to_string());
     if let Ok(child) = cmd.spawn() {
+        #[cfg(windows)]
+        if let Some(job) = assign_kill_on_close(&child) {
+            if let Some(state) = app.try_state::<KillOnCloseJob>() {
+                *state.0.lock().unwrap() = Some(job);
+            }
+        }
         if let Some(state) = app.try_state::<DaemonChild>() {
             *state.0.lock().unwrap() = Some(child);
         }
         std::thread::sleep(Duration::from_millis(800));
     }
+}
+
+fn fit_window_to_work_area(app: &tauri::AppHandle) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let Ok(Some(monitor)) = window.current_monitor() else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    let max_w = ((area.size.width as f64) / scale).floor() as u32;
+    let max_h = ((area.size.height as f64) / scale).floor() as u32;
+    let width = 1180.min(max_w.saturating_sub(8)).max(1024.min(max_w));
+    let height = 740.min(max_h.saturating_sub(8)).max(640.min(max_h));
+    let _ = window.set_size(LogicalSize::new(width, height));
 }
 
 fn stop_daemon(app: &tauri::AppHandle) {
@@ -280,9 +336,21 @@ fn daemon_connection(app: tauri::AppHandle) -> Result<DaemonConnection, String> 
 pub fn run() {
     tauri::Builder::default()
         .manage(DaemonChild(Mutex::new(None)))
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            #[cfg(windows)]
+            app.manage(KillOnCloseJob(Mutex::new(None)));
+            fit_window_to_work_area(app.handle());
             spawn_daemon(app.handle());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+            ) {
+                stop_daemon(window.app_handle());
+            }
         })
         .invoke_handler(tauri::generate_handler![daemon_connection, daemon_request])
         .build(tauri::generate_context!())

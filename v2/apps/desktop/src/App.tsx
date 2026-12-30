@@ -19,6 +19,7 @@ const NAV: { id: Route; label: string }[] = [
   { id: "approvals", label: "Approvals" },
   { id: "people", label: "People" },
   { id: "privacy", label: "Privacy" },
+  { id: "settings", label: "Settings" },
 ];
 
 export function App() {
@@ -104,7 +105,10 @@ export function App() {
         <div className="sidebar-foot">
           <p className="stored">Stored on this device</p>
           <p className="muted">Local data + Markdown export</p>
-          <button className="profile" onClick={() => setRoute("settings")}>
+          <button
+            className={route === "settings" ? "profile active" : "profile"}
+            onClick={() => setRoute("settings")}
+          >
             <span className="avatar">{initials}</span>
             <span>
               <strong>{name || (empty ? "No profile yet" : "Your profile")}</strong>

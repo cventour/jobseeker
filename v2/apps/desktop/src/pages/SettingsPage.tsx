@@ -228,11 +228,29 @@ export function SettingsPage({ onImported }: { onImported?: () => Promise<void> 
 
       <section className="card stack">
         <h2>Import</h2>
-        <input
-          value={importPath}
-          onChange={(e) => setImportPath(e.target.value)}
-          placeholder="Path to a v0.7 data folder"
-        />
+        <label className="field">
+          v0.7 data folder
+          <span className="field-row">
+            <input
+              value={importPath}
+              onChange={(e) => setImportPath(e.target.value)}
+              placeholder="Folder with your v0.7 data"
+            />
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() =>
+                void import("../lib/folder").then(({ pickFolder }) =>
+                  pickFolder().then((selected) => {
+                    if (selected) setImportPath(selected);
+                  }),
+                )
+              }
+            >
+              Choose folder
+            </button>
+          </span>
+        </label>
         <button
           className="btn ghost"
           onClick={() =>

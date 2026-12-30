@@ -99,10 +99,8 @@ export class OsKeychainStore implements SecretStore {
         ]);
         return result.ok ? result.stdout : null;
       }
-      const result = spawnSync("secret-tool", ["lookup", "service", SERVICE, "account", account], {
-        encoding: "utf8",
-      });
-      return result.status === 0 && result.stdout.trim() ? result.stdout.trim() : null;
+      const result = await run("secret-tool", ["lookup", "service", SERVICE, "account", account]);
+      return result.ok && result.stdout.trim() ? result.stdout.trim() : null;
     } catch {
       return null;
     }

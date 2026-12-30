@@ -186,6 +186,7 @@ export function TodayPage({
                       </button>
                       <input
                         type="date"
+                        aria-label="Snooze until date"
                         value={snoozeDate}
                         onChange={(event) => setSnoozeDate(event.target.value)}
                       />

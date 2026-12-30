@@ -24,7 +24,7 @@ html,
 body,
 #root {
   margin: 0;
-  min-height: 100%;
+  height: 100%;
 }
 button,
 input,
@@ -39,7 +39,8 @@ button {
 .shell {
   display: grid;
   grid-template-columns: 232px 1fr;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 .sidebar {
   background: var(--sidebar);
@@ -48,6 +49,8 @@ button {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  height: 100vh;
+  overflow: auto;
 }
 .brand {
   display: flex;
@@ -107,6 +110,11 @@ button {
   border: 0;
   background: transparent;
   text-align: left;
+  border-radius: 12px;
+  padding: 8px;
+}
+.profile.active {
+  background: #e8eefc;
 }
 .profile em {
   display: block;
@@ -126,6 +134,8 @@ button {
 }
 .main {
   padding: 28px 32px 40px;
+  overflow: auto;
+  height: 100vh;
 }
 .page-head {
   display: flex;
@@ -156,6 +166,7 @@ button {
   padding: 4px 10px;
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .pill.ok,
 .tag.green {
@@ -180,11 +191,27 @@ button {
   border: 1px solid var(--line);
   padding: 8px 14px;
   background: white;
+  white-space: nowrap;
+  text-decoration: none;
+  color: inherit;
+}
+a.btn {
+  display: inline-flex;
+  align-items: center;
 }
 .btn.primary {
   background: var(--blue);
   color: white;
   border-color: var(--blue);
+}
+.draft-actions > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.draft-actions span {
+  margin-right: auto;
+  white-space: nowrap;
 }
 .btn.ghost {
   background: white;
@@ -228,8 +255,12 @@ button {
   grid-template-columns: 280px 1fr;
 }
 .approvals-grid {
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 240px minmax(0, 1fr);
   margin: 18px 0;
+}
+.approvals-grid > *,
+.draft {
+  min-width: 0;
 }
 .approvals-grid h2 {
   margin-top: 4px;
@@ -272,8 +303,14 @@ h2 span {
 }
 .need-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
-  align-items: flex-start;
+  align-items: center;
+  max-width: 420px;
+}
+.need-actions input[type="date"] {
+  width: 148px;
 }
 .later {
   margin-top: 22px;
@@ -325,13 +362,19 @@ h2 span {
 }
 .scored-head,
 .privacy-head,
-.draft-head,
+.draft-head {
+  align-items: flex-start;
+}
+.draft-head h2 {
+  overflow-wrap: anywhere;
+}
 .cv-row,
 .role-foot,
 .draft-actions {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
 }
 .filters {
@@ -350,12 +393,29 @@ h2 span {
 .search,
 .model-row input,
 .model-row select,
+.field input,
+.stack > input,
+.need-actions input,
 textarea {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 8px 10px;
   background: white;
+  color: var(--text);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.field-row input {
+  flex: 1;
 }
 .role-list {
   display: flex;
@@ -517,7 +577,7 @@ textarea {
 }
 .model-row {
   display: grid;
-  grid-template-columns: 150px minmax(180px, 220px) minmax(140px, 1fr) auto;
+  grid-template-columns: 120px 160px minmax(140px, 1fr) auto;
   gap: 8px;
   align-items: center;
 }
@@ -552,9 +612,6 @@ textarea {
   .two,
   .match-card,
   .toggles {
-    grid-template-columns: 1fr;
-  }
-  .shell {
     grid-template-columns: 1fr;
   }
 }

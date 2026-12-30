@@ -13,8 +13,8 @@
     "windows": [
       {
         "title": "JobSeeker",
-        "width": 1280,
-        "height": 840,
+        "width": 1180,
+        "height": 740,
         "minWidth": 1024,
         "minHeight": 700,
         "resizable": true
@@ -33,6 +33,7 @@
       "signingIdentity": null,
       "entitlements": null
     },
+    "publisher": "JobSeeker",
     "windows": {
       "certificateThumbprint": null,
       "digestAlgorithm": "sha256",

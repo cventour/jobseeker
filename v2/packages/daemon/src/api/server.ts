@@ -27,6 +27,7 @@ import { HttpError, badRequest, conflict, notFound } from "../http-error.js";
 import { logLine } from "../log.js";
 import { providerAccount } from "../secrets/keychain.js";
 import { seedSample, storeIsEmpty } from "../seed/sample.js";
+import { isCalendarDate, tomorrowYmd, zonedYmd } from "../dates.js";
 import { applySettingsPatch, loadSettings } from "../settings.js";
 import { reviewCvFit } from "../workflows/cv-fit.js";
 import { runMorningBrief } from "../workflows/morning-brief.js";
@@ -307,17 +308,22 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
           (row) => (row.related_id === id || row.related_id === linked) && row.status === "open",
         );
     if (!task) throw notFound("Task not found");
-    const body = (await readBody(req).catch(() => ({}))) as { until?: string };
+    const body = (await readBody(req)) as { until?: unknown };
+    const settings = loadSettings(store);
     const until =
-      typeof body.until === "string" && body.until.trim() ? body.until.trim() : tomorrowDate();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(until)) throw badRequest("Snooze date must be YYYY-MM-DD");
-    const updated = store.upsertTask({ ...task, status: "snoozed", snoozed_until: until });
-    dropBriefItem(store, id);
-    return updated;
+      typeof body.until === "string" && body.until.trim()
+        ? body.until.trim()
+        : tomorrowYmd(settings.timezone);
+    if (!isCalendarDate(until)) throw badRequest("Snooze date must be a real YYYY-MM-DD date");
+    if (until <= zonedYmd(settings.timezone)) {
+      throw badRequest("Snooze date must be after today");
+    }
+    return store.upsertTask({ ...task, status: "snoozed", snoozed_until: until });
   }
   if (method === "POST" && parts[1] === "tasks" && parts[2] && parts[3] === "unsnooze") {
     const task = store.getTask(assertSafeId(parts[2]));
     if (!task) throw notFound("Task not found");
+    if (task.status !== "snoozed") throw badRequest("Task is not snoozed");
     return store.upsertTask({ ...task, status: "open", snoozed_until: null });
   }
   if (method === "GET" && url.pathname === "/v1/pipeline") return store.listApplications();
@@ -332,10 +338,15 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   }
   if (method === "GET" && url.pathname === "/v1/settings") {
     const settings = loadSettings(store);
-    const keys: Record<string, boolean> = {};
-    for (const provider of ["anthropic", "openai", "openai-compatible", "lmstudio"] as const) {
-      keys[provider] = Boolean(await runtime.secrets.get(providerAccount(provider)));
-    }
+    const providers = ["anthropic", "openai", "openai-compatible", "lmstudio"] as const;
+    const keys = Object.fromEntries(
+      await Promise.all(
+        providers.map(async (provider) => [
+          provider,
+          Boolean(await runtime.secrets.get(providerAccount(provider))),
+        ]),
+      ),
+    ) as Record<(typeof providers)[number], boolean>;
     return {
       settings,
       keysPresent: keys,
@@ -426,12 +437,6 @@ function serveUi(uiDir: string, pathname: string, res: http.ServerResponse): voi
     "x-content-type-options": "nosniff",
   });
   fs.createReadStream(target).pipe(res);
-}
-
-function tomorrowDate(): string {
-  const next = new Date();
-  next.setDate(next.getDate() + 1);
-  return next.toISOString().slice(0, 10);
 }
 
 function clearConnectionFile(file: string): void {

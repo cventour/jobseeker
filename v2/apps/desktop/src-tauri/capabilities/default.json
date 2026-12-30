@@ -11,6 +11,7 @@
     "core:window:allow-set-focus",
     "core:window:allow-start-dragging",
     "allow-daemon-connection",
-    "allow-daemon-request"
+    "allow-daemon-request",
+    "dialog:allow-open"
   ]
 }

@@ -36,20 +36,34 @@ describe("Today actions", () => {
       );
       expect(unsnooze.status).toBe(200);
       expect(runtime.store.getTask("task_followup_aegis")?.status).toBe("open");
+      const restored = todayView(runtime.store);
+      expect(
+        restored.brief.needsYou.some((item: { id: string }) => item.id === "need_followup"),
+      ).toBe(true);
       const snoozeAgain = await fetch(`http://127.0.0.1:${port}/v1/tasks/appr_aegis/snooze`, {
         method: "POST",
         headers: {
           authorization: `Bearer ${runtime.token}`,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ until: "2026-12-31" }),
+        body: JSON.stringify({ until: "2099-01-01" }),
       });
       expect(snoozeAgain.status).toBe(200);
-      expect(runtime.store.getTask("task_followup_aegis")?.snoozed_until).toBe("2026-12-31");
+      expect(runtime.store.getTask("task_followup_aegis")?.snoozed_until).toBe("2099-01-01");
       const today = todayView(runtime.store);
       expect(today.brief.needsYou.some((item: { id: string }) => item.id === "need_followup")).toBe(
         false,
       );
+      runtime.store.upsertTask({
+        ...runtime.store.getTask("task_followup_aegis")!,
+        status: "snoozed",
+        snoozed_until: "2020-01-01",
+      });
+      const expired = todayView(runtime.store);
+      expect(runtime.store.getTask("task_followup_aegis")?.status).toBe("open");
+      expect(
+        expired.brief.needsYou.some((item: { id: string }) => item.id === "need_followup"),
+      ).toBe(true);
       expect(
         today.brief.comingUp.some(
           (item: { title: string }) => item.title === "Follow up with Aegis Networks",

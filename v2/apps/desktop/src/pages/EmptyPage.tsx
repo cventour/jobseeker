@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../lib/api";
+import { pickFolder } from "../lib/folder";
 
 export function EmptyPage({ onLoaded }: { onLoaded: () => Promise<void> }) {
   const [path, setPath] = useState("");
@@ -24,13 +25,26 @@ export function EmptyPage({ onLoaded }: { onLoaded: () => Promise<void> }) {
         >
           Load sample data
         </button>
-        <label>
+        <label className="field">
           v0.7 data folder
-          <input
-            value={path}
-            onChange={(event) => setPath(event.target.value)}
-            placeholder="/path/to/data"
-          />
+          <span className="field-row">
+            <input
+              value={path}
+              onChange={(event) => setPath(event.target.value)}
+              placeholder="Folder with your v0.7 data"
+            />
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() =>
+                void pickFolder().then((selected) => {
+                  if (selected) setPath(selected);
+                })
+              }
+            >
+              Choose folder
+            </button>
+          </span>
         </label>
         <button
           className="btn ghost"

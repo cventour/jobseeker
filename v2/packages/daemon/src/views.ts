@@ -1,9 +1,10 @@
 import type { JobStore } from "./db/store.js";
+import { zonedYmd } from "./dates.js";
 import { loadSettings } from "./settings.js";
 
 export function todayView(store: JobStore) {
-  store.wakeDueSnoozes(new Date().toISOString().slice(0, 10));
   const settings = loadSettings(store);
+  store.wakeDueSnoozes(zonedYmd(settings.timezone));
   const briefRaw = store.getSetting("lastBrief");
   const brief = briefRaw ? JSON.parse(briefRaw) : null;
   if (brief?.needsYou) {
