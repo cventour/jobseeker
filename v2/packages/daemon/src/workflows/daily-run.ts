@@ -143,7 +143,11 @@ async function draftApprovals(deps: DailyRunDeps, settings: AppSettings): Promis
       settings,
       resolved.provider.id,
       raw,
-      namesFromStore(deps.store.getProfile().display_name, deps.store.listContacts()),
+      namesFromStore(
+        deps.store.getProfile().display_name,
+        deps.store.listContacts(),
+        deps.store.getProfile().cv_text,
+      ),
     );
     const completion = await resolved.provider.complete({
       system: "Write a short application note. Never send or apply. Return plain text.",
@@ -333,6 +337,16 @@ export async function continueDailyRun(deps: DailyRunDeps): Promise<DailyRunRece
     }
     const receipt = dailyReceipt(steps);
     deps.store.setSetting("lastDailyRun", JSON.stringify(receipt));
+    const latest = deps.store.latestRun();
+    if (latest) {
+      const needsReview = steps.some((item) => item.status === "needs-review");
+      const failed = steps.some((item) => item.status === "failed");
+      deps.store.updateRun(latest.id, {
+        finished_at: nowIso(),
+        status: needsReview ? "needs-review" : failed ? "partial" : "ok",
+        receipt_json: JSON.stringify(receipt),
+      });
+    }
     return receipt;
   });
 }

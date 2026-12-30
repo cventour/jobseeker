@@ -603,6 +603,12 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
   }
   if (method === "PUT" && url.pathname === "/v1/settings") {
     const patch = SettingsPatchSchema.parse(await readBody(req));
+    if (patch.cvDefaults) {
+      const known = new Set(store.listCvVariants().map((variant) => variant.id));
+      for (const id of Object.values(patch.cvDefaults)) {
+        if (!known.has(id)) throw badRequest("cvDefaults refers to an unknown CV");
+      }
+    }
     if (process.env.JOBSEEKER_V2_TEST_ALLOW_PRIVATE_SWEEP !== "1") {
       for (const target of [...(patch.careersUrls ?? []), ...(patch.linkedinUrls ?? [])]) {
         try {
@@ -687,6 +693,9 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
       criteria = JSON.parse(current.criteria_json || "{}") as Record<string, unknown>;
     } catch {
       criteria = {};
+    }
+    if (parsed.cvText && (parsed.cvText.includes("\u0000") || parsed.cvText.startsWith("%PDF"))) {
+      throw badRequest("CV text must be plain text. Upload a .txt or .md file.");
     }
     if (parsed.title !== undefined) criteria.title = parsed.title;
     if (parsed.locations !== undefined) criteria.locations = parsed.locations;

@@ -40,7 +40,7 @@ export async function reviewCvFit(
     settings,
     provider.id,
     raw,
-    namesFromStore(profile.display_name, store.listContacts()),
+    namesFromStore(profile.display_name, store.listContacts(), cv.text || profile.cv_text),
   );
 
   auditModelCall(store, provider.id, model, CATEGORIES, "cvFit");

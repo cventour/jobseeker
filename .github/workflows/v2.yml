@@ -148,4 +148,6 @@ jobs:
             "C:\Program Files\JobSeeker\jobseeker.exe"
           ) | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $exe) { throw "Installed jobseeker.exe was not found" }
-          node scripts/measure-startup.mjs --exe $exe
+          $result = node scripts/measure-startup.mjs --exe $exe
+          Write-Host $result
+          Write-Host "daemon healthy vs first interactive: $result"

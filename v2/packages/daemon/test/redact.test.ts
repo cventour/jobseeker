@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   expandKnownNames,
+  namesFromCv,
   redactPersonalDetails,
   restorePersonalDetails,
   restoreValue,
@@ -115,5 +116,28 @@ describe("reversible redaction", () => {
     const redacted = redactPersonalDetails(source, ["Alex Carter"]);
     expect(redacted.text).toBe(source);
     expect(redacted.map).toEqual({});
+  });
+
+  it("does not mask skill words that happen to be part of a profile name", () => {
+    const source = "Cloud security and Multi-cloud architecture. Cloud User reviewed it.";
+    const redacted = redactPersonalDetails(source, ["Cloud User"]);
+    expect(redacted.text).toContain("Cloud security");
+    expect(redacted.text).toContain("Multi-cloud");
+    expect(redacted.text).not.toContain("Cloud User");
+    expect(restorePersonalDetails(redacted.text, redacted.map)).toBe(source);
+  });
+
+  it("detects a person name in the CV header, a Name line, and a sign-off", () => {
+    expect(namesFromCv("Alex Carter. 12+ years cybersecurity architecture.")).toEqual([
+      "Alex Carter",
+    ]);
+    expect(namesFromCv("Name: Priya Shah\nSecurity architect")).toEqual(["Priya Shah"]);
+    expect(namesFromCv("Experience\nThanks, Jordan Hale")).toEqual(["Jordan Hale"]);
+    const redacted = redactPersonalDetails(
+      "CV: Alex Carter. Cloud security lead.",
+      namesFromCv("Alex Carter. 12+ years cybersecurity architecture."),
+    );
+    expect(redacted.text).not.toContain("Alex Carter");
+    expect(redacted.text).toContain("Cloud security");
   });
 });

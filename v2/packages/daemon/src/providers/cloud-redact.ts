@@ -1,6 +1,12 @@
 import type { ProviderId, TaskKind } from "@jobseeker/core";
 import type { AppSettings } from "../settings.js";
-import { knownNames, redactPersonalDetails, restoreValue, type RedactionResult } from "./redact.js";
+import {
+  knownNames,
+  namesFromCv,
+  redactPersonalDetails,
+  restoreValue,
+  type RedactionResult,
+} from "./redact.js";
 
 export const REDACTION_NOTICE =
   "Redaction cannot guarantee removing every identifying detail. Data stays on this device except calls to the AI provider you choose, which are redacted unless you turn redaction off for that provider.";
@@ -63,9 +69,10 @@ export function restoreForProvider<T>(result: T, map: Record<string, string>): T
 export function namesFromStore(
   displayName: string | null | undefined,
   contacts: Array<{ name: string | null }>,
+  cvText?: string | null,
 ): string[] {
-  return knownNames(
-    displayName,
-    contacts.map((contact) => contact.name),
-  );
+  return knownNames(displayName, [
+    ...contacts.map((contact) => contact.name),
+    ...namesFromCv(cvText),
+  ]);
 }

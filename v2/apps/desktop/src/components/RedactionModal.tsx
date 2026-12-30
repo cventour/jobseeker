@@ -60,11 +60,11 @@ export function RedactionHost() {
         <p>{counts.length ? counts.join(", ") : "No personal details were found in this text."}</p>
         <div className="compare">
           <section>
-            <h3>Original</h3>
+            <h3>On this device</h3>
             <pre>{preview.original}</pre>
           </section>
           <section>
-            <h3>What will be sent</h3>
+            <h3>Sent to {preview.provider}</h3>
             <pre>{preview.display}</pre>
           </section>
         </div>

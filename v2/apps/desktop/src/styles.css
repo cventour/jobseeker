@@ -553,6 +553,10 @@ textarea {
 .field-row input {
   flex: 1;
 }
+.field-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: auto;
+}
 .role-list {
   display: flex;
   flex-direction: column;

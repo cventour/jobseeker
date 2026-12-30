@@ -41,7 +41,11 @@ export function buildRedactionPreview(
     settings,
     provider,
     original,
-    namesFromStore(store.getProfile().display_name, store.listContacts()),
+    namesFromStore(
+      store.getProfile().display_name,
+      store.listContacts(),
+      store.getProfile().cv_text,
+    ),
   );
   return {
     notice: REDACTION_NOTICE,

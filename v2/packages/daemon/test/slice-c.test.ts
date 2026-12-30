@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { createApiServer } from "../src/api/server.js";
 import { chooseCv } from "../src/cvs.js";
 import { mergeContacts, peopleView, undoMerge } from "../src/people.js";
 import { seedSample } from "../src/seed/sample.js";
-import { applySettingsPatch, loadSettings } from "../src/settings.js";
+import { providerAccount } from "../src/secrets/keychain.js";
+import { acknowledgeRedaction, applySettingsPatch, loadSettings } from "../src/settings.js";
+import { continueDailyRun, runDaily } from "../src/workflows/daily-run.js";
 import { tempRuntime } from "./helpers.js";
 
 describe("slice C people and CVs", () => {
@@ -106,6 +109,72 @@ describe("slice C people and CVs", () => {
       expect(sync?.error).toBeNull();
       expect(receipt.sent).toBe(0);
     } finally {
+      cleanup();
+    }
+  });
+
+  it("updates the run row when a paused daily run continues", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    try {
+      applySettingsPatch(runtime.store, {
+        localOnly: false,
+        providers: { anthropic: { enabled: true } },
+        taskModels: {
+          cvFit: { provider: "anthropic", model: "claude-sonnet", tier: "strong" },
+          morningBrief: { provider: "anthropic", model: "claude-sonnet", tier: "fast" },
+          draft: { provider: "anthropic", model: "claude-sonnet", tier: "strong" },
+        },
+      });
+      await runtime.secrets.set(providerAccount("anthropic"), "test-key");
+      runtime.store.upsertCvVariant({
+        name: "General CV",
+        text: "Alex Carter. Security architect.",
+        fallback: true,
+      });
+      runtime.store.upsertRole({
+        company_name: "Northwind",
+        title: "Security Architect",
+        status: "proposed",
+      });
+      const deps = {
+        store: runtime.store,
+        secrets: runtime.secrets,
+        gate: runtime.gate,
+        registry: runtime.registry,
+        profileDir: runtime.paths.browserProfileDir,
+        sweep: async () => ({ stored: 0, skipped: 0, roles: [], errors: [] }),
+      };
+      const paused = await runDaily(deps);
+      expect(paused.steps.some((step) => step.status === "needs-review")).toBe(true);
+      expect(runtime.store.latestRun()?.status).toBe("needs-review");
+      acknowledgeRedaction(runtime.store, "anthropic");
+      await continueDailyRun(deps);
+      expect(runtime.store.latestRun()?.status).not.toBe("needs-review");
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("rejects unknown CV ids in cvDefaults", async () => {
+    const { runtime, cleanup } = tempRuntime();
+    const server = createApiServer(runtime);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("no port");
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/v1/settings`, {
+        method: "PUT",
+        headers: {
+          authorization: `Bearer ${runtime.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ cvDefaults: { architect: "cv_missing" } }),
+      });
+      expect(response.status).toBe(400);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((err) => (err ? reject(err) : resolve())),
+      );
       cleanup();
     }
   });

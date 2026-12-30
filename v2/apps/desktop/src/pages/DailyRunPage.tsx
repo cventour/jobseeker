@@ -39,10 +39,16 @@ function summary(step: Step): string {
     const failed = result?.errors?.length ?? 0;
     return `${found} roles found, ${failed} pages failed`;
   }
-  if (step.id === "fit") return `${result?.scored?.length ?? 0} roles scored`;
-  if (step.id === "drafts") return `${result?.queued?.length ?? 0} drafts queued, nothing sent`;
   if (step.status === "needs-review") return "Needs your review";
+  if (step.status === "failed") return step.error ?? "This step failed";
+  if (step.id === "fit") return `${result?.scored?.length ?? 0} roles scored`;
+  if (step.id === "brief") return step.error ?? "Morning brief written";
+  if (step.id === "drafts") return `${result?.queued?.length ?? 0} drafts queued, nothing sent`;
   return step.error ?? step.status;
+}
+
+function statusLabel(status: string): string {
+  return status === "needs-review" ? "Needs your review" : status;
 }
 
 export function DailyRunPage() {
@@ -102,7 +108,7 @@ export function DailyRunPage() {
           {steps.map((step) => (
             <li key={step.id}>
               <div>
-                <strong>{step.id}</strong>: {step.status} ({step.durationMs} ms)
+                <strong>{step.id}</strong>: {statusLabel(step.status)} ({step.durationMs} ms)
                 <p className="muted">{summary(step)}</p>
               </div>
               {step.status === "needs-review" ? (
@@ -142,6 +148,13 @@ export function DailyRunPage() {
       {steps.length ? (
         <section className="card">
           <h2>Run receipt</h2>
+          <ul>
+            {steps.map((step) => (
+              <li key={step.id}>
+                {step.id}: {summary(step)}
+              </li>
+            ))}
+          </ul>
           <p>{run?.sent ?? 0} sent. Drafts wait in Approvals.</p>
         </section>
       ) : null}
@@ -151,7 +164,7 @@ export function DailyRunPage() {
         <ul>
           {(run?.history ?? []).map((item) => (
             <li key={item.id}>
-              {new Date(item.startedAt).toLocaleString()} · {item.status}
+              {new Date(item.startedAt).toLocaleString()} · {statusLabel(item.status)}
             </li>
           ))}
         </ul>

@@ -50,6 +50,7 @@ export function App() {
   const [roleId, setRoleId] = useState<string | null>(null);
   const [approvalId, setApprovalId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [edition, setEdition] = useState("2.0 · Local");
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [empty, setEmpty] = useState(false);
@@ -70,7 +71,22 @@ export function App() {
       }
       const status = await api<{ empty: boolean; onboardingComplete: boolean }>("/v1/status");
       const today = await api<{ profile: { display_name: string | null } }>("/v1/today");
-      void prefetchSettings().catch(() => undefined);
+      const payload = await prefetchSettings().catch(() => null);
+      if (payload) {
+        const cloud = payload.settings.localOnly
+          ? null
+          : payload.settings.taskModels.cvFit?.provider;
+        const labels: Record<string, string> = {
+          anthropic: "Anthropic",
+          openai: "OpenAI",
+          "openai-compatible": "OpenAI-compatible",
+        };
+        setEdition(
+          cloud && cloud !== "mock" && cloud !== "ollama" && cloud !== "lmstudio"
+            ? `2.0 · Cloud: ${labels[cloud] ?? cloud}`
+            : "2.0 · Local",
+        );
+      }
       setEmpty(status.empty);
       setOnboarding(!status.onboardingComplete);
       setName(today.profile.display_name || "");
@@ -134,7 +150,7 @@ export function App() {
             <img src="/icon.svg" alt="" width={36} height={36} />
             <div>
               <strong>JobSeeker</strong>
-              <span>2.0 · Local</span>
+              <span>{edition}</span>
             </div>
           </div>
           <nav>

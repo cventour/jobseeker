@@ -138,7 +138,9 @@ export function TodayPage({
       })
     : null;
   const channelCount =
-    data.receipt?.channels?.filter((channel) => channel.detail === "Synced").length ?? 0;
+    data.receipt?.channels?.filter(
+      (channel) => channel.detail && !/not set up|not connected|failed|error/i.test(channel.detail),
+    ).length ?? 0;
   const briefModel = data.settings.taskModels.morningBrief;
 
   return (

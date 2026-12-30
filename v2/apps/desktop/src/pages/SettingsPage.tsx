@@ -50,7 +50,11 @@ export function SettingsPage({
   } | null>(null);
   const [careerDraft, setCareerDraft] = useState("");
   const [linkedinDraft, setLinkedinDraft] = useState("");
-  const [connectorError, setConnectorError] = useState<string | null>(null);
+  const [connectorError, setConnectorError] = useState<{ id: string; text: string } | null>(null);
+  const [clientIdError, setClientIdError] = useState<string | null>(null);
+  const [secretError, setSecretError] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [sweepError, setSweepError] = useState<string | null>(null);
   const [pendingRedactionOff, setPendingRedactionOff] = useState<string | null>(null);
   const desktopPicker = "__TAURI_INTERNALS__" in window;
 
@@ -525,18 +529,19 @@ export function SettingsPage({
               body: JSON.stringify({ googleClientId: clientId }),
             })
               .then(() => {
-                setError(null);
+                setClientIdError(null);
                 setSaved("Google client id saved.");
                 return load();
               })
               .catch((err: unknown) => {
                 setSaved(null);
-                setError(errorMessage(err, "Could not save the client id"));
+                setClientIdError(errorMessage(err, "Could not save the client id"));
               })
           }
         >
           Save client id
         </button>
+        {clientIdError ? <p className="banner error">{clientIdError}</p> : null}
         <label className="field">
           Google client secret
           <input
@@ -560,15 +565,19 @@ export function SettingsPage({
                 .then(() => {
                   setClientSecret("");
                   setSecretStored(true);
+                  setSecretError(null);
                   setSaved("Google client secret stored.");
                 })
                 .catch((err: unknown) =>
-                  setError(errorMessage(err, "Could not store the client secret")),
+                  setSecretError(errorMessage(err, "Could not store the client secret")),
                 )
             }
           >
             Store secret
           </button>
+        </div>
+        {secretError ? <p className="banner error">{secretError}</p> : null}
+        <div className="field-row">
           {secretStored ? (
             <button
               className="btn ghost"
@@ -594,7 +603,9 @@ export function SettingsPage({
                   connector.detail}
               </p>
               <p className="muted">Last sync: {connector.lastSync || "Never"}</p>
-              {connectorError ? <p className="banner error">{connectorError}</p> : null}
+              {connectorError?.id === connector.id ? (
+                <p className="banner error">{connectorError.text}</p>
+              ) : null}
               <div className="field-row">
                 {connector.connected ? (
                   <button
@@ -621,7 +632,10 @@ export function SettingsPage({
                           );
                         })
                         .catch((err: unknown) =>
-                          setConnectorError(errorMessage(err, "Could not start Google sign-in")),
+                          setConnectorError({
+                            id: connector.id,
+                            text: errorMessage(err, "Could not start Google sign-in"),
+                          }),
                         )
                     }
                   >
@@ -644,14 +658,18 @@ export function SettingsPage({
           className="btn ghost"
           onClick={() =>
             void api("/v1/browser/open", { method: "POST" })
-              .then(() => setSaved("Sign in to job boards in the browser window, then close it."))
+              .then(() => {
+                setProfileError(null);
+                setSaved("Sign in to job boards in the browser window, then close it.");
+              })
               .catch((err: unknown) =>
-                setError(errorMessage(err, "Could not open the browser profile")),
+                setProfileError(errorMessage(err, "Could not open the browser profile")),
               )
           }
         >
           Open profile
         </button>
+        {profileError ? <p className="banner error">{profileError}</p> : null}
         <h3>Sweep targets</h3>
         <ul>
           {(data.settings.linkedinUrls ?? []).map((url) => (
@@ -718,16 +736,17 @@ export function SettingsPage({
               .then(() => {
                 setLinkedinDraft("");
                 setCareerDraft("");
-                setError(null);
+                setSweepError(null);
                 return load();
               })
               .catch((err: unknown) =>
-                setError(errorMessage(err, "Sweep target must be a public https URL")),
+                setSweepError(errorMessage(err, "Sweep target must be a public https URL")),
               )
           }
         >
           Add sweep target
         </button>
+        {sweepError ? <p className="banner error">{sweepError}</p> : null}
         <p className="muted">
           Data stays on this device except calls to the AI provider you choose, which are redacted
           unless you turn redaction off for that provider.

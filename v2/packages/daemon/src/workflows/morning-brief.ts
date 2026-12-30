@@ -63,7 +63,11 @@ export async function runMorningBrief(
       settingsNow,
       resolved.provider.id,
       JSON.stringify(snapshot),
-      namesFromStore(store.getProfile().display_name, store.listContacts()),
+      namesFromStore(
+        store.getProfile().display_name,
+        store.listContacts(),
+        store.getProfile().cv_text,
+      ),
     );
     result = restoreForProvider(
       await resolved.provider.completeStructured({

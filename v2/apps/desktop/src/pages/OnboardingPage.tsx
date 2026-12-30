@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { api } from "../lib/api";
 import { errorMessage } from "../lib/errors";
 import { canPickFolder, pickFolder } from "../lib/folder";
@@ -45,6 +46,8 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
   const [found, setFound] = useState<string[] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const [testFailed, setTestFailed] = useState(false);
+  const [cvError, setCvError] = useState<string | null>(null);
 
   const cloud = CLOUD.find((item) => item.id === cloudId) ?? CLOUD[0];
 
@@ -77,59 +80,74 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
     });
   };
 
+  const saveProviderChoice = async () => {
+    if (localOnly) {
+      await api("/v1/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          localOnly: true,
+          providers: { [runtime]: { enabled: true, baseUrl: endpoint } },
+          taskModels: {
+            cvFit: { provider: runtime, model, tier: "strong" },
+            morningBrief: { provider: runtime, model, tier: "fast" },
+            draft: { provider: runtime, model, tier: "strong" },
+          },
+        }),
+      });
+      return;
+    }
+    if (apiKey.trim()) {
+      await api("/v1/settings/keys", {
+        method: "PUT",
+        body: JSON.stringify({ provider: cloud.provider, apiKey: apiKey.trim() }),
+      });
+      setApiKey("");
+    }
+    await api("/v1/settings", {
+      method: "PUT",
+      body: JSON.stringify({
+        localOnly: false,
+        providers: {
+          [cloud.provider]: {
+            enabled: true,
+            ...(cloud.baseUrl ? { baseUrl: cloud.baseUrl } : {}),
+          },
+        },
+        taskModels: {
+          cvFit: { provider: cloud.provider, model, tier: "strong" },
+          morningBrief: { provider: cloud.provider, model, tier: "fast" },
+          draft: { provider: cloud.provider, model, tier: "strong" },
+        },
+      }),
+    });
+  };
+
   const testProvider = async () => {
     setTestResult(null);
+    setTestFailed(false);
     try {
-      if (localOnly) {
-        await api("/v1/settings", {
-          method: "PUT",
-          body: JSON.stringify({
-            localOnly: true,
-            providers: { [runtime]: { enabled: true, baseUrl: endpoint } },
-            taskModels: {
-              cvFit: { provider: runtime, model, tier: "strong" },
-              morningBrief: { provider: runtime, model, tier: "fast" },
-              draft: { provider: runtime, model, tier: "strong" },
-            },
-          }),
-        });
-        await api("/v1/providers/test", {
-          method: "POST",
-          body: JSON.stringify({ provider: runtime, baseUrl: endpoint }),
-        });
-      } else {
-        if (apiKey.trim()) {
-          await api("/v1/settings/keys", {
-            method: "PUT",
-            body: JSON.stringify({ provider: cloud.provider, apiKey: apiKey.trim() }),
-          });
-          setApiKey("");
-        }
-        await api("/v1/settings", {
-          method: "PUT",
-          body: JSON.stringify({
-            localOnly: false,
-            providers: {
-              [cloud.provider]: {
-                enabled: true,
-                ...(cloud.baseUrl ? { baseUrl: cloud.baseUrl } : {}),
-              },
-            },
-            taskModels: {
-              cvFit: { provider: cloud.provider, model, tier: "strong" },
-              morningBrief: { provider: cloud.provider, model, tier: "fast" },
-              draft: { provider: cloud.provider, model, tier: "strong" },
-            },
-          }),
-        });
-        await api("/v1/providers/test", {
-          method: "POST",
-          body: JSON.stringify({ provider: cloud.provider, baseUrl: cloud.baseUrl || undefined }),
-        });
-      }
+      await saveProviderChoice();
+      await api("/v1/providers/test", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: localOnly ? runtime : cloud.provider,
+          baseUrl: localOnly ? endpoint : cloud.baseUrl || undefined,
+        }),
+      });
       setTestResult("Connection succeeded.");
     } catch (err) {
+      setTestFailed(true);
       setTestResult(errorMessage(err, "Connection failed"));
+    }
+  };
+
+  const leaveProviderStep = async () => {
+    try {
+      await saveProviderChoice();
+      if (testFailed) return;
+      setStep(3);
+    } catch (err) {
+      setMessage(errorMessage(err, "Could not save the AI provider"));
     }
   };
 
@@ -167,6 +185,7 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
   const finish = async () => {
     try {
       await saveProfile();
+      await saveProviderChoice();
       await api("/v1/settings", {
         method: "PUT",
         body: JSON.stringify({ onboardingComplete: true, localOnly }),
@@ -265,15 +284,31 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
             CV <span className="opt">Optional</span>
             <input
               type="file"
-              accept=".txt,.md,.pdf"
+              accept=".txt,.md"
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 if (!file) return;
+                const lower = file.name.toLowerCase();
+                if (!lower.endsWith(".txt") && !lower.endsWith(".md")) {
+                  setCvError("Upload a .txt or .md CV. PDF and DOCX are not read yet.");
+                  setCvName("");
+                  setCvText("");
+                  return;
+                }
+                setCvError(null);
                 setCvName(file.name);
-                void file.text().then(setCvText);
+                void file.text().then((text) => {
+                  if (text.includes("\u0000")) {
+                    setCvError("That file is not plain text, so it was not saved.");
+                    setCvText("");
+                    return;
+                  }
+                  setCvText(text);
+                });
               }}
             />
           </label>
+          {cvError ? <p className="banner error">{cvError}</p> : null}
           <button
             className="btn primary"
             disabled={!displayName.trim() || roles.length === 0}
@@ -384,10 +419,10 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
             <button className="btn ghost" type="button" onClick={() => setStep(1)}>
               Back
             </button>
-            <button className="btn ghost" type="button" onClick={() => setStep(3)}>
+            <button className="btn ghost" type="button" onClick={() => void leaveProviderStep()}>
               Set up later
             </button>
-            <button className="btn primary" type="button" onClick={() => setStep(3)}>
+            <button className="btn primary" type="button" onClick={() => void leaveProviderStep()}>
               Continue
             </button>
           </div>
@@ -570,6 +605,18 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
         </section>
       ) : null}
       {message ? <p className="banner error">{message}</p> : null}
+      {testFailed ? (
+        <ConfirmDialog
+          title="The connection test failed"
+          body="The provider and key are saved. Continue with these settings anyway?"
+          confirmLabel="Continue anyway"
+          onCancel={() => setTestFailed(false)}
+          onConfirm={() => {
+            setTestFailed(false);
+            setStep(3);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -3,6 +3,44 @@ import crypto from "node:crypto";
 const START = "(?<![\\p{L}\\p{N}])";
 const END = "(?![\\p{L}\\p{N}])";
 
+const NAME_STOPLIST = new Set([
+  "cloud",
+  "user",
+  "security",
+  "architect",
+  "engineer",
+  "developer",
+  "manager",
+  "lead",
+  "admin",
+  "data",
+  "multi",
+  "hybrid",
+  "remote",
+  "principal",
+  "senior",
+  "junior",
+  "staff",
+  "product",
+  "design",
+  "analyst",
+  "consultant",
+  "director",
+  "officer",
+  "specialist",
+  "aws",
+  "azure",
+  "linux",
+  "python",
+  "java",
+  "react",
+  "node",
+  "sql",
+  "name",
+  "email",
+  "phone",
+]);
+
 function bounded(source: string, flags = "giu"): RegExp {
   return new RegExp(`${START}(?:${source})${END}`, flags);
 }
@@ -95,6 +133,53 @@ function transliterateGreek(value: string): string {
   return [...folded].map((char) => GREEK_TO_LATIN[char] ?? char).join("");
 }
 
+function isLatinToken(value: string): boolean {
+  return /[A-Za-z]/.test(value) && !/[\u0370-\u03FF]/.test(value);
+}
+
+function latinCapitalized(value: string): boolean {
+  return value.split(/\s+/).every((word) => {
+    if (!isLatinToken(word)) return true;
+    const first = word[0] ?? "";
+    return first === first.toUpperCase() && first !== first.toLowerCase();
+  });
+}
+
+function usableNamePart(part: string): boolean {
+  if (part.length < 2) return false;
+  if (!isLatinToken(part)) return true;
+  if (!latinCapitalized(part)) return false;
+  return !NAME_STOPLIST.has(fold(part));
+}
+
+export function namesFromCv(text: string | null | undefined): string[] {
+  if (!text?.trim()) return [];
+  const names = new Set<string>();
+  const lines = text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const consider = (value: string) => {
+    const parts = value.split(/\s+/).filter(Boolean);
+    if (parts.length < 2 || parts.length > 4) return;
+    if (!parts.every((part) => usableNamePart(part))) return;
+    names.add(value);
+  };
+  const header = ((lines[0] ?? "").split(/[.,|•]/)[0]?.trim() ?? "").replace(
+    /^(?:name|full name|candidate)\s*:\s*/i,
+    "",
+  );
+  consider(header);
+  const labeled = /^(?:name|full name|candidate)\s*:\s*(.+)$/im.exec(text);
+  if (labeled?.[1]) consider(labeled[1].trim().split(/[.,|]/)[0]?.trim() ?? "");
+  for (const line of lines.slice(-8)) {
+    const signOff = /^(?:regards|best|sincerely|thanks|thank you)[, ]+(.+)$/i.exec(line);
+    if (signOff?.[1]) consider(signOff[1].trim());
+    else if (!line.includes(":")) consider(line);
+  }
+  return [...names];
+}
+
 export function expandKnownNames(names: string[]): string[] {
   const out = new Set<string>();
   for (const raw of names) {
@@ -103,7 +188,9 @@ export function expandKnownNames(names: string[]): string[] {
     const parts = name.split(/\s+/).filter((part) => part.length >= 2);
     const variants = [name, fold(name), transliterateGreek(name)];
     for (const part of parts) {
-      variants.push(part, fold(part), transliterateGreek(part), ...greekEndings(part));
+      if (!usableNamePart(part) && isLatinToken(part)) continue;
+      if (isLatinToken(part)) variants.push(part);
+      else variants.push(part, fold(part), transliterateGreek(part), ...greekEndings(part));
     }
     if (parts.length > 1) {
       variants.push(parts.map((part) => transliterateGreek(part)).join(" "));
@@ -145,7 +232,11 @@ export function redactPersonalDetails(text: string, names: string[] = []): Redac
 
   for (const name of expandKnownNames(names)) {
     const pattern = new RegExp(`${START}${escapeRegExp(name)}${END}`, "giu");
-    next = next.replace(pattern, (match) => replace("NAME", match));
+    next = next.replace(pattern, (match) => {
+      if (isLatinToken(match) && !latinCapitalized(match)) return match;
+      if (!match.includes(" ") && NAME_STOPLIST.has(fold(match))) return match;
+      return replace("NAME", match);
+    });
   }
   return { text: next, map, nonce };
 }
