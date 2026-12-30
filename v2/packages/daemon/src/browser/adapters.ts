@@ -38,6 +38,25 @@ export interface BoardAdapter {
   read(page: Page, url: string, options: ReadOptions): Promise<AdapterResult>;
 }
 
+async function attrOrNull(page: Page, selector: string, name: string): Promise<string | null> {
+  const locator = page.locator(selector).first();
+  if ((await locator.count()) === 0) return null;
+  try {
+    const value = (await locator.getAttribute(name, { timeout: 1000 }))?.trim();
+    return value || null;
+  } catch {
+    return null;
+  }
+}
+
+function siteName(sourceUrl: string): string {
+  try {
+    return new URL(sourceUrl).hostname.replace(/^www\./, "") || "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
 async function textOrNull(page: Page, selector: string): Promise<string | null> {
   const locator = page.locator(selector).first();
   if ((await locator.count()) === 0) return null;
@@ -109,17 +128,33 @@ async function extractJob(
             "",
         )
       : "";
+  const microTitle = await attrOrNull(page, "[itemprop='title']", "content");
+  const microCompany =
+    (await textOrNull(page, "[itemprop='hiringOrganization'] [itemprop='name']")) ||
+    (await attrOrNull(page, "[itemprop='hiringOrganization']", "content"));
+  const microLocation =
+    (await textOrNull(page, "[itemprop='jobLocation'] [itemprop='addressLocality']")) ||
+    (await textOrNull(page, "[itemprop='jobLocation']"));
   const title =
     (typeof posting?.title === "string" && posting.title) ||
+    microTitle ||
+    (await textOrNull(page, "[itemprop='title']")) ||
+    (await attrOrNull(page, "meta[property='og:title']", "content")) ||
+    (await attrOrNull(page, "meta[name='title']", "content")) ||
     (await textOrNull(page, "h1")) ||
-    (await page.locator("meta[property='og:title']").getAttribute("content")) ||
-    fallbackTitle;
+    fallbackTitle ||
+    "unknown";
   const company =
     orgName ||
-    (await textOrNull(page, "[data-company]")) ||
-    (await page.locator("meta[property='og:site_name']").getAttribute("content")) ||
-    new URL(sourceUrl).hostname;
-  const location = placeName || (await textOrNull(page, "[data-location]"));
+    microCompany ||
+    (await attrOrNull(page, "meta[property='og:site_name']", "content")) ||
+    (await textOrNull(page, "[data-company], .company, .employer")) ||
+    siteName(sourceUrl);
+  const location =
+    placeName ||
+    microLocation ||
+    (await textOrNull(page, "[data-location], .location, .job-location")) ||
+    "unknown";
   const description = (
     (typeof posting?.description === "string" && posting.description) ||
     (await textOrNull(page, "main, article")) ||
@@ -197,13 +232,11 @@ export const careersAdapter: BoardAdapter = {
           title: (link.textContent ?? "").trim(),
           url: (link as unknown as { href: string }).href,
         }))
-        .filter(
-          (item) =>
-            item.title.length > 2 &&
-            /job|career|position|opening|role|architect|engineer/i.test(
-              `${item.title} ${item.url}`,
-            ),
-        ),
+        .filter((item) => {
+          if (item.title.length < 3) return false;
+          if (/^(home|about|contact|privacy|login|sign in)$/i.test(item.title)) return false;
+          return /\/(jobs?|careers?|positions?|openings?|roles?)\b/i.test(item.url);
+        }),
     );
     for (const item of listing) {
       if (options.pagesLeft.count <= 0) break;

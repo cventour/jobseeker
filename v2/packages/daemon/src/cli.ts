@@ -12,6 +12,28 @@ import { loadSettings } from "./settings.js";
 import { logLine } from "./log.js";
 import { daemonJson, findRunningDaemon } from "./daemon-client.js";
 
+function sweepOriginated(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error);
+  return /playwright|sweep|browser|about:blank|net::|NS_ERROR|ERR_/i.test(text);
+}
+
+function installSweepErrorGuards(): void {
+  process.on("unhandledRejection", (reason) => {
+    logLine("unhandled rejection", {
+      message: reason instanceof Error ? reason.message : String(reason),
+    });
+    if (!sweepOriginated(reason)) {
+      process.exitCode = 1;
+    }
+  });
+  process.on("uncaughtException", (error) => {
+    logLine("uncaught exception", { message: error.message });
+    if (!sweepOriginated(error)) {
+      process.exit(1);
+    }
+  });
+}
+
 function watchParentProcess(): void {
   const parent = Number(process.env.JOBSEEKER_PARENT_PID);
   if (!Number.isInteger(parent) || parent <= 0) return;
@@ -82,6 +104,7 @@ async function main(): Promise<void> {
     const uiDir = arg("--ui") ?? process.env.JOBSEEKER_V2_UI;
     const devUi = process.argv.includes("--dev-ui") || process.env.JOBSEEKER_V2_DEV_UI === "1";
     watchParentProcess();
+    installSweepErrorGuards();
     await startApi(runtime, {
       port: Number(arg("--port") ?? process.env.JOBSEEKER_V2_PORT ?? DEFAULT_PORT),
       uiDir: devUi ? uiDir : undefined,

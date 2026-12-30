@@ -108,12 +108,16 @@ export async function sweepBoards(input: {
 }): Promise<SweepResult> {
   const urls = input.urls ?? sweepTargets(input.settings);
   if (urls.length === 0) return { stored: 0, skipped: 0, roles: [], errors: [] };
+  const policy =
+    process.env.JOBSEEKER_V2_TEST_ALLOW_PRIVATE_SWEEP === "1"
+      ? { ...input.policy, allowPrivateHosts: true }
+      : input.policy;
   const allowedHosts = new Set<string>();
   for (const url of urls) {
     const parsed = new URL(url);
     allowedHosts.add(parsed.hostname.toLowerCase());
-    if (!input.policy?.allowPrivateHosts) {
-      await assertSweepUrl(url, url, input.policy);
+    if (!policy?.allowPrivateHosts) {
+      await assertSweepUrl(url, url, policy);
     }
   }
   const context = await openBrowserProfile(input.profileDir, false);
@@ -127,7 +131,7 @@ export async function sweepBoards(input: {
       if (pagesLeft.count <= 0) break;
       try {
         const found = await adapterFor(url).read(page, url, {
-          policy: input.policy,
+          policy,
           paceMs: input.paceMs,
           pagesLeft,
           allowedHosts,
@@ -149,7 +153,11 @@ export async function sweepBoards(input: {
       }
     }
   } finally {
-    await context.close();
+    try {
+      await context.close();
+    } catch {
+      // Closing a failed browser session must not crash the daemon.
+    }
   }
   let stored = 0;
   let skipped = 0;

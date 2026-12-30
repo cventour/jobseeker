@@ -22,20 +22,24 @@ async function serveFixtures(): Promise<{ base: string; close: () => Promise<voi
     if (req.url === "/jobs/hang") return;
     const file =
       req.url === "/linkedin-jobs"
-        ? "linkedin-jobs.html"
+        ? "linkedin-results.html"
         : req.url === "/careers"
-          ? "careers.html"
-          : req.url === "/jobs/architect"
-            ? "careers-job.html"
-            : req.url === "/careers-plain"
-              ? "careers-plain.html"
-              : req.url === "/jobs/plain"
-                ? "careers-plain-job.html"
-                : req.url === "/write-attempt"
-                  ? "write-attempt.html"
-                  : req.url === "/careers-partial"
-                    ? "careers-partial.html"
-                    : "";
+          ? "careers-index.html"
+          : req.url === "/jobs/jsonld"
+            ? "job-jsonld.html"
+            : req.url === "/jobs/microdata"
+              ? "job-microdata.html"
+              : req.url === "/jobs/opengraph"
+                ? "job-opengraph.html"
+                : req.url === "/jobs/plain" || req.url === "/jobs/architect"
+                  ? "job-plain.html"
+                  : req.url === "/careers-plain"
+                    ? "careers-plain.html"
+                    : req.url === "/write-attempt"
+                      ? "write-attempt.html"
+                      : req.url === "/careers-partial"
+                        ? "careers-partial.html"
+                        : "";
     if (!file) {
       res.writeHead(404);
       res.end("missing");
@@ -70,13 +74,23 @@ describe("browser sweeps", () => {
         policy: { allowPrivateHosts: true },
         paceMs: 0,
       });
-      expect(result.stored).toBe(2);
+      expect(result.stored).toBe(6);
       expect(
         runtime.store
           .listRoles()
           .map((role) => role.title)
           .sort(),
-      ).toEqual(["Principal Architect", "Security Architect"]);
+      ).toEqual([
+        "Cloud Security Architect",
+        "Cloud Security Engineer",
+        "Detection Engineer",
+        "Principal Architect",
+        "Security Architect",
+        "Staff Security Engineer",
+      ]);
+      const plain = runtime.store.listRoles().find((role) => role.title === "Principal Architect");
+      expect(plain?.company_name).toBeTruthy();
+      expect(plain?.location).toBe("unknown");
       expect(runtime.store.listApprovals()).toHaveLength(0);
       expect(site.applied()).toBe(0);
     } finally {
@@ -103,6 +117,9 @@ describe("sweep safety", () => {
           paceMs: 0,
         });
         expect(partial.roles.some((role) => role.title === "Principal Architect")).toBe(true);
+        expect(partial.roles.find((role) => role.title === "Principal Architect")?.location).toBe(
+          "unknown",
+        );
         expect(partial.errors.length).toBeGreaterThan(0);
 
         const plain = await sweepBoards({
@@ -114,7 +131,9 @@ describe("sweep safety", () => {
           paceMs: 0,
         });
         expect(
-          plain.roles.some((role) => role.company === "Helios" && role.location === "Dubai"),
+          plain.roles.some(
+            (role) => role.title === "Principal Architect" && role.location === "unknown",
+          ),
         ).toBe(true);
         expect(plain.errors.some((item) => item.url.includes("evil.example"))).toBe(true);
       } finally {
