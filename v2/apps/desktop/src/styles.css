@@ -557,6 +557,22 @@ textarea {
   flex: 0 0 auto;
   width: auto;
 }
+.consent-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  cursor: pointer;
+}
+.consent-row input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+}
+.consent-row span {
+  min-width: 0;
+}
 .role-list {
   display: flex;
   flex-direction: column;

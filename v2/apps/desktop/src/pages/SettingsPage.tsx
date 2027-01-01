@@ -843,7 +843,7 @@ export function SettingsPage({
             <fieldset className="stack">
               <legend>Chats JobSeeker may read</legend>
               {whatsappChoices.map((chat) => (
-                <label key={chat} className="field">
+                <label key={chat} className="consent-row">
                   <input
                     type="checkbox"
                     checked={whatsappSelected.includes(chat)}
@@ -855,7 +855,7 @@ export function SettingsPage({
                       )
                     }
                   />
-                  {chat}
+                  <span>{chat}</span>
                 </label>
               ))}
               <button
