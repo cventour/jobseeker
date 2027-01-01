@@ -799,13 +799,20 @@ export function SettingsPage({
             Off by default. JobSeeker reads only the chats you select, from WhatsApp Web or an
             export folder. It never sends a message.
           </p>
-          {connectors.find((item) => item.id === "whatsapp")?.detail ? (
-            <p>{connectors.find((item) => item.id === "whatsapp")?.detail}</p>
-          ) : null}
           {data?.settings.whatsappDigestEnabled ? (
-            <p>Digest is on for {(data.settings.whatsappChats ?? []).join(", ") || "no chats"}.</p>
+            <>
+              <p>
+                Digest is on for {(data.settings.whatsappChats ?? []).join(", ") || "no chats"}.
+              </p>
+              {connectors.find((item) => item.id === "whatsapp")?.detail ? (
+                <p>{connectors.find((item) => item.id === "whatsapp")?.detail}</p>
+              ) : null}
+            </>
           ) : (
-            <p>Digest is off.</p>
+            <p>
+              {connectors.find((item) => item.id === "whatsapp")?.detail ||
+                "WhatsApp digest is off."}
+            </p>
           )}
           <label className="field">
             WhatsApp export folder
