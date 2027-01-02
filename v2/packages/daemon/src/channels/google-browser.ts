@@ -5,6 +5,13 @@ import { paceHost } from "../browser/pace.js";
 import { openBrowserProfile } from "../browser/sweep.js";
 import { isJobRelated, parseMailbox } from "../connectors/classify.js";
 import type { PageSnapshot } from "./check.js";
+import {
+  attr,
+  extractInner,
+  stripScriptsAndStyles,
+  textByClass,
+  textContent,
+} from "./html-text.js";
 
 export const GOOGLE_BROWSER_URLS = {
   gmail: "https://mail.google.com/mail/u/0/#inbox",
@@ -36,26 +43,6 @@ export interface CalendarAgendaRow {
   when: string | null;
 }
 
-function stripNoise(html: string): string {
-  return html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ");
-}
-
-function textOf(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function attr(tag: string, name: string): string {
-  const match = new RegExp(`${name}="([^"]*)"`, "i").exec(tag);
-  return match?.[1]?.trim() ?? "";
-}
-
 export function isGoogleSignIn(url: string, html: string): boolean {
   try {
     const host = new URL(url).hostname.toLowerCase();
@@ -63,7 +50,7 @@ export function isGoogleSignIn(url: string, html: string): boolean {
   } catch {
     // Fall through to the page text.
   }
-  const text = textOf(stripNoise(html));
+  const text = textContent(stripScriptsAndStyles(html));
   return /sign in/i.test(text) && /google/i.test(text) && /email or phone|identifier/i.test(html);
 }
 
@@ -94,8 +81,9 @@ export function parseGmailInbox(
   if (isGoogleSignIn(url, html)) {
     return { state: "login", rows: [], detail: GOOGLE_SIGN_IN_MESSAGE };
   }
-  const clean = stripNoise(html);
+  const clean = stripScriptsAndStyles(html);
   const rows: GmailInboxRow[] = [];
+  let incomplete = 0;
   const rowRe = /<tr\b([^>]*\bclass="[^"]*\bzA\b[^"]*"[^>]*)>([\s\S]*?)<\/tr>/gi;
   let match: RegExpExecArray | null;
   while ((match = rowRe.exec(clean))) {
@@ -103,16 +91,18 @@ export function parseGmailInbox(
     const body = match[2] ?? "";
     const senderTag = /<span\b[^>]*\bemail="[^"]*"[^>]*>/i.exec(body)?.[0] ?? "";
     const email = attr(senderTag, "email") || null;
-    const name = attr(senderTag, "name") || textOf(senderTag) || email || "";
-    const subject = textOf(
-      /<span\b[^>]*\bclass="[^"]*\bbog\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i.exec(body)?.[1] ?? "",
-    );
-    const snippet = textOf(
-      /<span\b[^>]*\bclass="[^"]*\by2\b[^"]*"[^>]*>([\s\S]*?)<\/span>/i.exec(body)?.[1] ?? "",
-    ).replace(/^-\s*/, "");
+    const name = attr(senderTag, "name") || textContent(senderTag) || email || "";
+    const subject = textByClass(body, ["bog"]);
+    const snippet = textByClass(body, ["y2"]).replace(/^[-–—]\s*/, "");
     const id =
-      attr(open, "data-legacy-thread-id") || attr(open, "id") || `${email ?? name}:${subject}`;
-    if (!name && !subject) continue;
+      attr(open, "data-legacy-thread-id") ||
+      attr(body, "data-legacy-thread-id") ||
+      attr(open, "id") ||
+      `${email ?? name}:${subject}`;
+    if (!name && !subject && !snippet) {
+      incomplete += 1;
+      continue;
+    }
     rows.push({
       id,
       from: name || email || "unknown",
@@ -122,11 +112,14 @@ export function parseGmailInbox(
       unread: /\bzE\b/.test(open),
     });
   }
-  if (rows.length === 0) {
+  if (rows.length === 0 || incomplete > 0) {
     return {
       state: "layout",
       rows: [],
-      detail: "Gmail opened, but the inbox list could not be read.",
+      detail:
+        incomplete > 0
+          ? "Gmail opened, but some inbox rows were incomplete and could not be read."
+          : "Gmail opened, but the inbox list could not be read.",
     };
   }
   return {
@@ -143,18 +136,21 @@ export function parseCalendarAgenda(
   if (isGoogleSignIn(url, html)) {
     return { state: "login", rows: [], detail: GOOGLE_SIGN_IN_MESSAGE };
   }
-  const clean = stripNoise(html);
+  const clean = stripScriptsAndStyles(html);
+  const chips = elementsWithAttr(clean, "data-eventid");
   const rows: CalendarAgendaRow[] = [];
-  const chipRe = /<[^>]*\bdata-eventid="([^"]+)"[^>]*>([\s\S]*?)<\/[^>]+>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = chipRe.exec(clean))) {
-    const id = match[1] ?? "";
-    const block = match[0] ?? "";
-    const title =
-      attr(block, "data-event-title") ||
-      textOf(/<span\b[^>]*\bdata-event-title="[^"]*"[^>]*>/i.test(block) ? "" : (match[2] ?? ""));
-    const when = attr(block, "data-event-time") || null;
-    if (!id || !title) continue;
+  for (const chip of chips) {
+    const id = attr(chip.open, "data-eventid");
+    const label = attr(chip.open, "aria-label") || chip.innerLabel;
+    const title = calendarTitle(label, chip.inner);
+    const when = calendarWhen(label, chip.inner);
+    if (!id || !title) {
+      return {
+        state: "layout",
+        rows: [],
+        detail: "Calendar opened, but an agenda event title could not be read.",
+      };
+    }
     rows.push({ id, title, when });
   }
   if (rows.length === 0) {
@@ -169,6 +165,117 @@ export function parseCalendarAgenda(
     rows,
     detail: `${rows.length} agenda events read. No event was opened or edited.`,
   };
+}
+
+const MONTHS: Record<string, string> = {
+  january: "01",
+  jan: "01",
+  february: "02",
+  feb: "02",
+  march: "03",
+  mar: "03",
+  april: "04",
+  apr: "04",
+  may: "05",
+  june: "06",
+  jun: "06",
+  july: "07",
+  jul: "07",
+  august: "08",
+  aug: "08",
+  september: "09",
+  sep: "09",
+  sept: "09",
+  october: "10",
+  oct: "10",
+  november: "11",
+  nov: "11",
+  december: "12",
+  dec: "12",
+};
+
+function elementsWithAttr(
+  html: string,
+  name: string,
+): Array<{ open: string; inner: string; innerLabel: string }> {
+  const found: Array<{ open: string; inner: string; innerLabel: string }> = [];
+  const pattern = new RegExp(`<([a-zA-Z0-9]+)\\b([^>]*\\b${name}="[^"]*"[^>]*)>`, "gi");
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(html))) {
+    const tag = match[1] ?? "div";
+    const open = match[0] ?? "";
+    const inner = extractInner(html, tag, match.index + open.length);
+    const nestedLabel = /<[^>]*\baria-label="([^"]+)"[^>]*>/i.exec(inner)?.[1]?.trim() ?? "";
+    found.push({ open, inner, innerLabel: nestedLabel });
+    pattern.lastIndex = match.index + open.length;
+  }
+  return found;
+}
+
+function isTimePart(value: string): boolean {
+  return /^(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}:\d{2})(?:\s*(?:to|–|-)\s*(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}:\d{2}))?$/i.test(
+    value.trim(),
+  );
+}
+
+function isDatePart(value: string): boolean {
+  return (
+    /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(value) ||
+    /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/i.test(
+      value,
+    ) ||
+    /^\d{4}-\d{2}-\d{2}/.test(value)
+  );
+}
+
+function isStatusPart(value: string): boolean {
+  return /^(?:accepted|declined|tentative|needs rsvp|awaiting|yes|no|maybe)$/i.test(value.trim());
+}
+
+function calendarTitle(label: string, inner: string): string {
+  const parts = label
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const fromLabel = parts.find(
+    (part) =>
+      !isTimePart(part) && !isDatePart(part) && !isStatusPart(part) && !/^location:/i.test(part),
+  );
+  if (fromLabel && !isTimePart(fromLabel)) return fromLabel;
+  const visible = textContent(inner)
+    .split(",")
+    .map((part) => part.trim())
+    .find((part) => part && !isTimePart(part) && !isDatePart(part) && !isStatusPart(part));
+  return visible && !isTimePart(visible) ? visible : "";
+}
+
+function clock(value: string): string | null {
+  const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(value.trim());
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = match[2] ?? "00";
+  const meridiem = match[3]?.toLowerCase();
+  if (meridiem === "pm" && hour < 12) hour += 12;
+  if (meridiem === "am" && hour === 12) hour = 0;
+  return `${String(hour).padStart(2, "0")}:${minute}`;
+}
+
+function calendarWhen(label: string, inner: string): string | null {
+  const text = `${label} ${textContent(inner)}`;
+  const iso = /\b(\d{4}-\d{2}-\d{2})(?:[tT ](\d{2}:\d{2}))?/.exec(text);
+  if (iso?.[1]) return iso[2] ? `${iso[1]}T${iso[2]}:00` : iso[1];
+  const date = new RegExp(
+    `\\b(${Object.keys(MONTHS).join("|")})\\s+(\\d{1,2}),\\s*(\\d{4})\\b`,
+    "i",
+  ).exec(text);
+  const time = /\b(\d{1,2}:\d{2}\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm))\b/i.exec(text);
+  if (!date) return null;
+  const month = MONTHS[date[1]?.toLowerCase() ?? ""];
+  const day = String(Number(date[2])).padStart(2, "0");
+  const year = date[3];
+  if (!month || !year) return null;
+  const start = time ? clock(time[1] ?? "") : null;
+  return start ? `${year}-${month}-${day}T${start}:00` : `${year}-${month}-${day}`;
 }
 
 async function readGooglePage(

@@ -24,7 +24,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function extractInner(html: string, tag: string, start: number): string {
+export function extractInner(html: string, tag: string, start: number): string {
   const open = new RegExp(`<${tag}\\b`, "gi");
   const close = new RegExp(`</${tag}\\s*>`, "gi");
   let depth = 1;
