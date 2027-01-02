@@ -36,7 +36,11 @@
 
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const supportsScroll = CSS.supports("animation-timeline: view()");
-  if (reduce.matches || supportsScroll) return;
+  const layers = document.querySelector(".layers");
+  if (reduce.matches) {
+    if (layers) layers.style.setProperty("--p", "1");
+    return;
+  }
 
   root.classList.add("scrub");
   const targets = [...document.querySelectorAll("[data-scrub]")];
@@ -45,8 +49,9 @@
   const progressFor = (el) => {
     const rect = el.getBoundingClientRect();
     const vh = window.innerHeight || 1;
-    const start = vh * 0.92;
-    const end = vh * 0.28;
+    // Finish the settle once the section top reaches the upper part of the viewport.
+    const start = vh * 0.96;
+    const end = vh * 0.42;
     const raw = (start - rect.top) / (start - end);
     return Math.min(1, Math.max(0, raw));
   };
@@ -54,7 +59,9 @@
   const update = () => {
     ticking = false;
     for (const el of targets) {
-      el.style.setProperty("--p", progressFor(el).toFixed(3));
+      const p = progressFor(el);
+      el.style.setProperty("--p", p.toFixed(3));
+      el.classList.toggle("is-settled", p >= 1);
     }
   };
 
@@ -67,4 +74,6 @@
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("resize", onScroll);
   update();
+
+  if (supportsScroll) root.classList.remove("scrub");
 })();

@@ -515,14 +515,12 @@ td[data-label]::before { content: none; }
 
 @media (prefers-reduced-motion: no-preference) {
   @supports (animation-timeline: view()) {
-    .layers, .diagram { --p: 0; }
-    .panel, .flow-line {
-      animation: scrub linear both;
+    .diagram { --p: 0; }
+    .flow-line {
+      animation: draw linear both;
       animation-timeline: view();
-      animation-range: cover 0% cover 62%;
+      animation-range: cover 0% cover 45%;
     }
-    .panel { animation-name: settle; }
-    .flow-line { animation-name: draw; }
   }
 }
 
@@ -536,7 +534,6 @@ td[data-label]::before { content: none; }
   to { stroke-dashoffset: 0; }
 }
 
-html.scrub .layers,
 html.scrub .diagram { --p: 0; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -550,11 +547,35 @@ html.scrub .diagram { --p: 0; }
   .hero, .step, .groups, .dl { grid-template-columns: 1fr; }
   .stage { min-height: 0; }
   .brief { position: relative; left: auto; bottom: auto; width: 100%; margin-top: -48px; }
-  .scene { height: 760px; }
-  .panel, .panel-back, .panel-mid, .panel-front { width: 90%; }
-  .panel-back { left: 0; top: 0; }
-  .panel-mid { right: 0; top: 22%; }
-  .panel-front { left: 5%; top: 46%; }
+  .scene {
+    height: auto;
+    perspective: 900px;
+    margin-top: 20px;
+  }
+  .stack {
+    position: static;
+    display: grid;
+    gap: 16px;
+    transform-style: flat;
+  }
+  .panel,
+  .panel-back,
+  .panel-mid,
+  .panel-front {
+    position: relative;
+    left: auto;
+    right: auto;
+    top: auto;
+    width: 100%;
+    transform-origin: 50% 50%;
+    transform: rotateX(calc((1 - var(--p)) * 5deg));
+  }
+  .layers.is-settled .panel,
+  .layers.is-settled .panel-back,
+  .layers.is-settled .panel-mid,
+  .layers.is-settled .panel-front {
+    transform: none;
+  }
   .btn.menu-btn { display: none; }
   html.js .btn.menu-btn {
     display: inline-flex;
@@ -578,7 +599,7 @@ html.scrub .diagram { --p: 0; }
   .phone-only { display: inline-flex; }
   .site-header { flex-wrap: nowrap; gap: 8px; }
   .header-cta, .btn.menu-btn { padding: 8px 10px; font-size: 12px; line-height: 1.15; }
-  .header-cta { max-width: 42vw; white-space: normal; text-align: center; }
+  .header-cta { max-width: 38vw; white-space: normal; text-align: center; }
   html.js .site-header { flex-wrap: nowrap; }
   .diagram .desk-diagram { display: none; }
   .diagram .phone-diagram { display: block; }
