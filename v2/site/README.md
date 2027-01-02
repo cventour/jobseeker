@@ -1,6 +1,8 @@
 # JobSeeker site preview
 
-This folder is a static rebuild of myjobseeker.ai for JobSeeker 2.0. It is not published from this branch.
+This folder is a static rebuild of the JobSeeker 2.0 marketing site. It is not published from this branch.
+
+Legal pages are drafts pending legal review. Placeholders such as `[contact email]` are still open.
 
 ## Local preview
 

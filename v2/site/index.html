@@ -3,169 +3,335 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>JobSeeker — local-first job search</title>
+    <title>JobSeeker — your whole job search, sorted every morning</title>
     <meta
       name="description"
-      content="JobSeeker keeps a local record of a job search, asks before anything is sent, and redacts personal details before a cloud model sees them."
+      content="JobSeeker reads the channels you connect, shows the few things that need you, and writes drafts. You send them. It runs on your computer."
     />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="fonts/fraunces-heading.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="styles.css" as="style" />
     <link rel="stylesheet" href="styles.css" />
+    <script src="site.js" defer></script>
   </head>
   <body>
     <a class="skip" href="#content">Skip to content</a>
-    <header>
-      <strong>JobSeeker</strong>
-      <nav aria-label="Site">
-        <a href="index.html">Home</a>
-        <a href="privacy.html">Privacy</a>
-        <a href="#download">Download</a>
-      </nav>
-    </header>
-    <main id="content">
-      <section class="hero">
-        <h1>A local record of the search, and a stop before anything is sent.</h1>
-        <p class="lede">
-          JobSeeker 2.0 runs on your machine. It reads the channels you connect, keeps one picture
-          of the search, and waits for your approval before an application or a message leaves.
-        </p>
-      </section>
+    <div class="wrap">
+      <header class="site-header">
+        <a class="logo" href="index.html"><i aria-hidden="true"></i>JOBSEEKER</a>
+        <nav class="nav" id="site-nav" aria-label="Site">
+          <a href="#how">How it works</a>
+          <a href="#privacy">Privacy</a>
+          <a href="#versatility">Works with</a>
+          <a href="https://github.com/cventour/jobseeker">GitHub</a>
+        </nav>
+        <button class="btn ghost menu-btn" type="button" aria-expanded="false" aria-controls="site-nav">Menu</button>
+        <a class="btn lime header-cta desktop-cta" href="#download">Download</a>
+        <a class="btn lime header-cta phone-only" href="#download" data-send-computer>Send this to my computer</a>
+      </header>
 
-      <section class="grid" aria-label="What stays under your control">
-        <article class="card">
-          <h2>Local first</h2>
-          <p>The daemon, the database, and the Markdown export stay on this computer.</p>
-        </article>
-        <article class="card">
-          <h2>Approval first</h2>
-          <p>Drafts wait in Approvals. JobSeeker does not apply or send on its own.</p>
-        </article>
-        <article class="card">
-          <h2>Redaction before cloud models</h2>
-          <p>
-            If you choose a cloud provider, personal details are redacted by default. You can turn
-            redaction off per provider, with confirmation. Local model calls go only to the endpoint
-            you configure, which can be this machine or your local network.
-          </p>
-        </article>
-      </section>
+      <main id="content">
+        <section class="hero" aria-labelledby="hero-title">
+          <div>
+            <p class="eyebrow">On your computer</p>
+            <h1 id="hero-title">Your whole job search, <mark>sorted every morning.</mark></h1>
+            <p class="lede">
+              JobSeeker reads your email, calendar, LinkedIn, WhatsApp and job boards, then shows you
+              the few things that need you today. It runs on your computer and never applies or sends
+              anything for you.
+            </p>
+            <div class="cta desktop-cta">
+              <a class="btn" href="#download">Download for Mac</a>
+              <a class="btn ghost" href="#download">Download for Windows</a>
+            </div>
+            <div class="cta">
+              <a class="btn phone-only" href="#download" data-send-computer>Send this to my computer</a>
+            </div>
+            <p class="note" data-send-status>It writes the draft. You send it.</p>
+            <p class="note">Free for noncommercial use · This version has no account · Cloud or local AI</p>
+          </div>
+          <div class="stage">
+            <picture>
+              <source type="image/avif" srcset="img/hero-phone.avif 780w, img/hero-desk.avif 1100w" sizes="(max-width: 720px) 92vw, 560px" />
+              <source type="image/webp" srcset="img/hero-phone.webp 780w, img/hero-desk.webp 1100w" sizes="(max-width: 720px) 92vw, 560px" />
+              <img
+                src="img/hero-desk.webp"
+                width="1100"
+                height="955"
+                alt="A laptop on a sunlit desk showing a morning brief, beside coffee and a green notebook"
+                fetchpriority="high"
+              />
+            </picture>
+            <aside class="brief" aria-label="Sample morning brief">
+              <div class="brief-head">
+                <b>Today · Morning brief</b>
+                <span class="pill">Sample data</span>
+              </div>
+              <div class="brief-item"><span class="dot" aria-hidden="true"></span><div><b>Follow up with Aegis Networks</b><span>The recruiter asked about your availability. A reply is ready for you to review.</span></div></div>
+              <div class="brief-item"><span class="dot" aria-hidden="true"></span><div><b>Review Principal Security Architect role</b><span>Northwind Security · Dubai / Hybrid · 91% match</span></div></div>
+              <div class="brief-item"><span class="dot" aria-hidden="true"></span><div><b>Prepare for Thursday's panel interview</b><span>Thursday, 11:30 AM · from your calendar</span></div></div>
+            </aside>
+          </div>
+        </section>
 
-      <section class="card">
-        <h2>What stays here, and what can leave</h2>
-        <svg class="flow" viewBox="0 0 920 280" role="img" aria-labelledby="flow-title flow-desc">
-          <title id="flow-title">JobSeeker data flow</title>
-          <desc id="flow-desc">
-            Local records stay on the machine. Cloud model calls are redacted by default; you can
-            turn redaction off per provider, with confirmation. Local model calls go only to the
-            endpoint you configure.
-          </desc>
-          <rect x="20" y="40" width="240" height="200" rx="16" fill="#e8f0fe" stroke="#1d4ed8" />
-          <text x="40" y="78" font-size="18" font-family="Segoe UI, sans-serif">
-            On this machine
-          </text>
-          <text x="40" y="112" font-size="14" font-family="Segoe UI, sans-serif">
-            CV, roles, mail,
-          </text>
-          <text x="40" y="134" font-size="14" font-family="Segoe UI, sans-serif">
-            calendar, chat previews
-          </text>
-          <text x="40" y="168" font-size="14" font-family="Segoe UI, sans-serif">
-            Approvals and drafts
-          </text>
-          <text x="40" y="202" font-size="14" font-family="Segoe UI, sans-serif">
-            Markdown export
-          </text>
+        <section class="layers" id="layers" data-scrub aria-labelledby="layers-title">
+          <p class="eyebrow">The app</p>
+          <h2 id="layers-title">Three screens. One search.</h2>
+          <p class="sub">Scroll to settle the connectors, the daily run, and the morning brief into place. Sample data from the v2 app.</p>
+          <div class="scene">
+            <div class="stack">
+              <figure class="panel panel-back">
+                <img src="img/panel-connect.webp" width="900" height="408" alt="JobSeeker settings for LinkedIn messages and the WhatsApp digest" loading="lazy" decoding="async" />
+                <figcaption>Connectors</figcaption>
+              </figure>
+              <figure class="panel panel-mid">
+                <img src="img/panel-run.webp" width="900" height="617" alt="JobSeeker daily run listing sync, sweep, brief, and drafts, with nothing sent" loading="lazy" decoding="async" />
+                <figcaption>Daily run</figcaption>
+              </figure>
+              <figure class="panel panel-front">
+                <img src="img/panel-today.webp" width="900" height="563" alt="JobSeeker Today screen with the morning brief and items that need a decision" loading="lazy" decoding="async" />
+                <figcaption>Morning brief</figcaption>
+              </figure>
+            </div>
+          </div>
+        </section>
 
-          <rect x="340" y="40" width="240" height="200" rx="16" fill="#fff4e5" stroke="#b45309" />
-          <text x="360" y="78" font-size="18" font-family="Segoe UI, sans-serif">Redaction</text>
-          <text x="360" y="112" font-size="14" font-family="Segoe UI, sans-serif">
-            Names, emails, phones,
-          </text>
-          <text x="360" y="134" font-size="14" font-family="Segoe UI, sans-serif">
-            and profile links become
-          </text>
-          <text x="360" y="156" font-size="14" font-family="Segoe UI, sans-serif">
-            placeholders by default
-          </text>
-          <text x="360" y="188" font-size="14" font-family="Segoe UI, sans-serif">
-            You can turn redaction off
-          </text>
-          <text x="360" y="210" font-size="14" font-family="Segoe UI, sans-serif">
-            per provider, with confirmation
-          </text>
+        <section id="how" aria-labelledby="how-title">
+          <p class="eyebrow">How it works</p>
+          <h2 id="how-title">Three steps. Then it waits for you.</h2>
+          <p class="sub">Set it up once. Pick a time if you want a morning run. JobSeeker reads and sorts. You decide what happens next.</p>
+          <div class="steps">
+            <article class="step">
+              <div>
+                <div class="num" aria-hidden="true">1</div>
+                <h3>Connect what you use</h3>
+                <p>Add your CV. Sign in to Google in the JobSeeker browser for email and calendar. Sign in to LinkedIn, WhatsApp and job boards in that same browser. WhatsApp stays off until you choose the chats.</p>
+              </div>
+              <figure class="shot">
+                <img src="img/step-connect.webp" width="990" height="360" alt="JobSeeker settings showing LinkedIn message checks and the WhatsApp digest turned off" loading="lazy" decoding="async" />
+                <figcaption>Real app detail. WhatsApp stays off until you turn it on.</figcaption>
+              </figure>
+            </article>
+            <article class="step">
+              <div>
+                <div class="num" aria-hidden="true">2</div>
+                <h3>Get a short brief</h3>
+                <p>Pick a time, or run it when you like. JobSeeker checks the channels you connected, finds new roles, scores them against your CV, and writes a short brief of what needs you.</p>
+              </div>
+              <figure class="shot">
+                <img src="img/step-brief.webp" width="642" height="374" alt="Morning brief listing a follow-up with Aegis Networks and a Principal Security Architect role" loading="lazy" decoding="async" />
+                <figcaption>Real app detail, sample data. The few things that need you today.</figcaption>
+              </figure>
+            </article>
+            <article class="step">
+              <div>
+                <div class="num" aria-hidden="true">3</div>
+                <h3>Send what you like</h3>
+                <p>It writes the draft. You send it. Follow-ups and applications stay queued as drafts. JobSeeker does not send the message or submit the application.</p>
+              </div>
+              <figure class="shot">
+                <img src="img/step-draft.webp" width="930" height="330" alt="Daily run result showing three drafts queued and nothing sent" loading="lazy" decoding="async" />
+                <figcaption>Real app detail. Drafts are queued. Nothing is sent.</figcaption>
+              </figure>
+            </article>
+          </div>
+        </section>
 
-          <rect x="660" y="40" width="240" height="200" rx="16" fill="#e8f8ee" stroke="#166534" />
-          <text x="680" y="78" font-size="18" font-family="Segoe UI, sans-serif">Model choice</text>
-          <text x="680" y="112" font-size="14" font-family="Segoe UI, sans-serif">
-            Cloud: Anthropic, OpenAI,
-          </text>
-          <text x="680" y="134" font-size="14" font-family="Segoe UI, sans-serif">
-            or a compatible provider
-          </text>
-          <text x="680" y="168" font-size="14" font-family="Segoe UI, sans-serif">
-            Local: the endpoint you set,
-          </text>
-          <text x="680" y="190" font-size="14" font-family="Segoe UI, sans-serif">
-            on this machine or your LAN
-          </text>
-          <text x="680" y="214" font-size="14" font-family="Segoe UI, sans-serif">
-            Local-only blocks cloud
-          </text>
-        </svg>
-      </section>
+        <section id="privacy" aria-labelledby="privacy-title">
+          <p class="eyebrow">Privacy</p>
+          <h2 id="privacy-title">What stays here, and what can leave.</h2>
+          <p class="sub">Channels come in to JobSeeker on your computer. If you use a cloud AI, one line goes out through redaction to the provider you choose. In local-only mode, nothing goes to a cloud AI.</p>
 
-      <section class="shots">
-        <h2>The app</h2>
-        <figure>
-          <img
-            src="img/app-today.png"
-            alt="JobSeeker Today screen showing the morning brief and items that need a decision"
-            width="1280"
-            height="800"
-            decoding="async"
-          />
-          <figcaption>Today, from the running v2 app with sample data.</figcaption>
-        </figure>
-        <figure>
-          <img
-            src="img/app-daily-run.png"
-            alt="JobSeeker Daily run screen listing sync, sweep, LinkedIn messages, WhatsApp, fit, brief, and drafts"
-            width="1280"
-            height="800"
-            loading="lazy"
-            decoding="async"
-          />
-          <figcaption>Daily run. Nothing is sent or submitted.</figcaption>
-        </figure>
-        <figure>
-          <img
-            src="img/app-connectors.png"
-            alt="JobSeeker Settings Connectors screen for Gmail, Calendar, LinkedIn messages, and WhatsApp"
-            width="1280"
-            height="800"
-            loading="lazy"
-            decoding="async"
-          />
-          <figcaption>Connectors. Chat checks stay read-only and never send.</figcaption>
-        </figure>
-      </section>
+          <div class="diagram" data-scrub>
+            <svg class="desk-diagram" viewBox="0 0 920 430" role="img" aria-labelledby="flow-title flow-desc">
+              <title id="flow-title">Where job-search data goes</title>
+              <desc id="flow-desc">Email, calendar, LinkedIn, WhatsApp and job boards come in to JobSeeker on your computer. The only outbound line goes through redaction to the AI provider you choose. Local-only mode blocks cloud AI.</desc>
+              <g font-family="system-ui, Segoe UI, sans-serif" font-size="14" fill="#1b1a17">
+                <rect x="16" y="28" width="150" height="44" rx="12" fill="#fff" stroke="#1b1a17"/>
+                <text x="36" y="56">Gmail</text>
+                <rect x="16" y="100" width="150" height="44" rx="12" fill="#fff" stroke="#1b1a17"/>
+                <text x="36" y="128">Calendar</text>
+                <rect x="16" y="172" width="150" height="44" rx="12" fill="#fff" stroke="#1b1a17"/>
+                <text x="36" y="200">LinkedIn</text>
+                <rect x="16" y="244" width="150" height="44" rx="12" fill="#fff" stroke="#1b1a17"/>
+                <text x="36" y="272">WhatsApp</text>
+                <rect x="16" y="316" width="150" height="44" rx="12" fill="#fff" stroke="#1b1a17"/>
+                <text x="36" y="344">Job boards</text>
 
-      <section class="card" id="download">
-        <h2>Download</h2>
-        <p>Installers are not published yet.</p>
-        <div class="download">
-          <p class="placeholder"><strong>macOS</strong><br />Coming soon</p>
-          <p class="placeholder"><strong>Windows</strong><br />Coming soon</p>
+                <path class="flow-line" pathLength="1" d="M166 50 C 250 50, 270 150, 340 168"/>
+                <path class="flow-line" pathLength="1" d="M166 122 C 250 122, 280 170, 340 186"/>
+                <path class="flow-line" pathLength="1" d="M166 194 C 250 194, 290 200, 340 204"/>
+                <path class="flow-line" pathLength="1" d="M166 266 C 250 266, 280 230, 340 222"/>
+                <path class="flow-line" pathLength="1" d="M166 338 C 250 338, 270 250, 340 240"/>
+
+                <rect x="340" y="128" width="200" height="150" rx="18" fill="#d6f84c" stroke="#1b1a17"/>
+                <text x="362" y="168" font-size="16" font-weight="700">JobSeeker</text>
+                <text x="362" y="194">On your computer</text>
+                <text x="362" y="218">CV, roles, drafts</text>
+                <text x="362" y="242">stay in the local record</text>
+
+                <path class="flow-line flow-out" pathLength="1" d="M540 203 C 575 203, 585 203, 612 203"/>
+                <rect x="612" y="156" width="132" height="94" rx="16" fill="#fff" stroke="#1b1a17"/>
+                <text x="630" y="194" font-weight="700">Redaction</text>
+                <text x="630" y="218">On by default</text>
+
+                <path class="flow-line flow-out" pathLength="1" d="M744 203 C 770 203, 778 203, 792 203"/>
+                <rect x="792" y="148" width="112" height="110" rx="16" fill="#fff" stroke="#1b1a17"/>
+                <text x="806" y="190" font-weight="700">AI provider</text>
+                <text x="806" y="214">you choose</text>
+              </g>
+            </svg>
+
+            <svg class="phone-diagram" viewBox="0 0 360 640" role="img" aria-labelledby="flow-title-m flow-desc-m">
+              <title id="flow-title-m">Where job-search data goes</title>
+              <desc id="flow-desc-m">Channels come down into JobSeeker on your computer. One line continues through redaction to the AI provider you choose.</desc>
+              <g font-family="system-ui, Segoe UI, sans-serif" font-size="14" fill="#1b1a17">
+                <rect x="90" y="12" width="180" height="36" rx="10" fill="#fff" stroke="#1b1a17"/><text x="150" y="36">Gmail</text>
+                <rect x="90" y="56" width="180" height="36" rx="10" fill="#fff" stroke="#1b1a17"/><text x="138" y="80">Calendar</text>
+                <rect x="90" y="100" width="180" height="36" rx="10" fill="#fff" stroke="#1b1a17"/><text x="140" y="124">LinkedIn</text>
+                <rect x="90" y="144" width="180" height="36" rx="10" fill="#fff" stroke="#1b1a17"/><text x="132" y="168">WhatsApp</text>
+                <rect x="90" y="188" width="180" height="36" rx="10" fill="#fff" stroke="#1b1a17"/><text x="132" y="212">Job boards</text>
+                <path class="flow-line" pathLength="1" d="M180 224 L180 268"/>
+                <rect x="48" y="268" width="264" height="100" rx="16" fill="#d6f84c" stroke="#1b1a17"/>
+                <text x="120" y="308" font-weight="700">JobSeeker</text>
+                <text x="108" y="334">On your computer</text>
+                <path class="flow-line flow-out" pathLength="1" d="M180 368 L180 412"/>
+                <rect x="70" y="412" width="220" height="72" rx="16" fill="#fff" stroke="#1b1a17"/>
+                <text x="128" y="444" font-weight="700">Redaction</text>
+                <text x="118" y="466">On by default</text>
+                <path class="flow-line flow-out" pathLength="1" d="M180 484 L180 528"/>
+                <rect x="70" y="528" width="220" height="84" rx="16" fill="#fff" stroke="#1b1a17"/>
+                <text x="108" y="564" font-weight="700">AI provider</text>
+                <text x="118" y="588">you choose</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <caption class="note">This version has no account. JobSeeker does not receive your search.</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Data</th>
+                  <th scope="col">Where it's kept</th>
+                  <th scope="col">What leaves, and to whom</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td data-label="Data">CV and profile</td>
+                  <td data-label="Where it's kept">Local database on your computer</td>
+                  <td data-label="What leaves, and to whom">Text a task needs goes to the AI provider you choose, with pattern-based redaction on by default. Nothing goes to a cloud AI in local-only mode.</td>
+                </tr>
+                <tr>
+                  <td data-label="Data">Gmail and Calendar</td>
+                  <td data-label="Where it's kept">Read after you sign in to Google in the JobSeeker browser</td>
+                  <td data-label="What leaves, and to whom">Your computer contacts Google to read mail and calendar. JobSeeker does not send mail or edit events.</td>
+                </tr>
+                <tr>
+                  <td data-label="Data">LinkedIn messages</td>
+                  <td data-label="Where it's kept">Read in the JobSeeker browser</td>
+                  <td data-label="What leaves, and to whom">Your computer contacts LinkedIn. JobSeeker reads inbox previews. It does not reply or send.</td>
+                </tr>
+                <tr>
+                  <td data-label="Data">WhatsApp chats you choose</td>
+                  <td data-label="Where it's kept">Read only after you turn the digest on and pick the chats</td>
+                  <td data-label="What leaves, and to whom">Your computer contacts WhatsApp. JobSeeker never sends a message.</td>
+                </tr>
+                <tr>
+                  <td data-label="Data">Job boards and careers pages</td>
+                  <td data-label="Where it's kept">Checked from your computer</td>
+                  <td data-label="What leaves, and to whom">Your computer contacts those sites to read listings. JobSeeker does not apply.</td>
+                </tr>
+                <tr>
+                  <td data-label="Data">Drafts</td>
+                  <td data-label="Where it's kept">Local database on your computer</td>
+                  <td data-label="What leaves, and to whom">JobSeeker never sends them. Text may go to your AI provider while drafting.</td>
+                </tr>
+                <tr>
+                  <td data-label="Data">API keys</td>
+                  <td data-label="Where it's kept">System keychain</td>
+                  <td data-label="What leaves, and to whom">Sent only to that provider, to sign in.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="limit">Redaction is pattern-based and can miss details. You see a preview before the first cloud call. <a href="privacy.html">Read the privacy draft</a>.</p>
+        </section>
+
+        <section id="versatility" aria-labelledby="versatility-title">
+          <p class="eyebrow">Works with</p>
+          <h2 id="versatility-title">Use the channels and AI you already have.</h2>
+          <p class="sub">Bring the channels you already search in, and choose the AI behind the brief.</p>
+          <div class="groups">
+            <article class="group">
+              <h3>Channels</h3>
+              <p>Gmail, Google Calendar, LinkedIn messages, WhatsApp chats you choose, and job boards.</p>
+              <ul class="tags">
+                <li class="tag">Gmail</li>
+                <li class="tag">Calendar</li>
+                <li class="tag">LinkedIn</li>
+                <li class="tag">WhatsApp</li>
+                <li class="tag">Job boards</li>
+              </ul>
+            </article>
+            <article class="group">
+              <h3>Cloud or local AI</h3>
+              <p>Use Anthropic, OpenAI, or a compatible provider with your own key. Or keep the model on your machine with Ollama or LM Studio. Local-only mode keeps cloud AI off.</p>
+              <ul class="tags">
+                <li class="tag">Anthropic</li>
+                <li class="tag">OpenAI</li>
+                <li class="tag">Ollama</li>
+                <li class="tag">LM Studio</li>
+              </ul>
+            </article>
+            <article class="group">
+              <h3>Desktop app and command line</h3>
+              <p>A desktop app for Mac and Windows, and a command line that uses the same local record.</p>
+            </article>
+          </div>
+        </section>
+
+        <section id="story" class="story" aria-labelledby="story-title">
+          <p class="eyebrow">Why I built it</p>
+          <h2 id="story-title">I lost track of my own job search.</h2>
+          <p>I got laid off. Then I was looking in five places at once: job boards, email, LinkedIn, WhatsApp, and people who knew people. Each channel worked. None of them talked to the others.</p>
+          <p>So I built the thing I needed. It keeps one picture of the search and, if I pick a time, shows me the few things that need me. It runs on my computer. It writes the draft. I send it.</p>
+          <p>Christos Ventouris</p>
+        </section>
+
+        <section id="download" aria-labelledby="download-title">
+          <p class="eyebrow">Get started</p>
+          <h2 id="download-title">Download JobSeeker.</h2>
+          <p class="sub">Installers for this version are not published yet. When they are, setup will ask for your CV, your channels, and an AI key or a local model.</p>
+          <div class="dl">
+            <div class="dlc"><div><b>macOS</b><span>Apple Silicon</span></div></div>
+            <div class="dlc"><div><b>Windows</b><span>Windows 10 or 11</span></div></div>
+          </div>
+          <ul class="reqs">
+            <li>A computer running macOS on Apple Silicon, or Windows 10 or 11.</li>
+            <li>Google Chrome on Mac, or Microsoft Edge on Windows, so you can sign in to Google, LinkedIn, WhatsApp and job boards in the JobSeeker browser.</li>
+            <li>An API key for the AI provider you choose, or a local model such as Ollama or LM Studio.</li>
+            <li>Source-available under the <a href="https://polyformproject.org/licenses/noncommercial/1.0.0">PolyForm Noncommercial License 1.0.0</a>. Free for noncommercial use.</li>
+            <li>Until installers ship, build from the <a href="https://github.com/cventour/jobseeker">JobSeeker repository</a>, in the <code>v2</code> folder.</li>
+          </ul>
+          <p class="warn">The installers will be unsigned. macOS and Windows may warn that the app is from an unidentified developer before it opens.</p>
+          <p class="note">JobSeeker helps you organise your job search. It does not guarantee interviews, offers or employment. AI-generated scores, summaries and drafts can be wrong. Review them before you act.</p>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <div class="row">
+          <p>© 2027 Christos Ventouris · PolyForm Noncommercial 1.0.0</p>
+          <nav aria-label="Legal">
+            <a href="privacy.html">Privacy Policy</a>
+            <a href="terms.html">Terms</a>
+            <a href="legal.html">Legal</a>
+            <a href="https://github.com/cventour/jobseeker">GitHub</a>
+          </nav>
         </div>
-        <p>
-          Build from source in the
-          <a href="https://github.com/cventour/jobseeker">JobSeeker repository</a>, in the
-          <code>v2</code> folder.
-        </p>
-      </section>
-    </main>
-    <footer>
-      <p>JobSeeker is open source. This preview is not the live site.</p>
-    </footer>
+        <p>LinkedIn, WhatsApp, Gmail, Google Calendar, Microsoft Edge, Anthropic, OpenAI, Ollama and LM Studio are trademarks of their owners. JobSeeker is independent and not affiliated with them.</p>
+      </footer>
+    </div>
   </body>
 </html>
