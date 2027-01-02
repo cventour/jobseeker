@@ -45,6 +45,16 @@ describe("Google browser reads", () => {
     expect(parsed.detail).toMatch(/could not be read|incomplete/i);
   });
 
+  it("reports a layout failure when a Gmail row keeps the sender but loses subject and snippet markup", () => {
+    const parsed = parseGmailInbox(
+      fixture("gmail-inbox-sender-only.html"),
+      "https://mail.google.com/mail/u/0/#inbox",
+    );
+    expect(parsed.state).toBe("layout");
+    expect(parsed.rows).toHaveLength(0);
+    expect(parsed.detail).toMatch(/could not be read|incomplete/i);
+  });
+
   it("asks for a Google sign-in instead of storing mail", async () => {
     const { runtime, cleanup } = tempRuntime();
     try {
@@ -124,6 +134,58 @@ describe("Google browser reads", () => {
     } finally {
       cleanup();
     }
+  });
+
+  it("keeps Calendar titles that contain commas, weekdays, months, or all-day metadata", async () => {
+    const parsed = parseCalendarAgenda(
+      fixture("calendar-agenda-titles.html"),
+      "https://calendar.google.com/calendar/u/0/r/agenda",
+    );
+    expect(parsed.state).toBe("ok");
+    expect(parsed.rows.map((row) => row.title)).toEqual([
+      "Monday interview with Northwind",
+      "Interview with Northwind (March)",
+      "Northwind Security, Technical interview",
+      "Interview with Northwind",
+    ]);
+    expect(parsed.rows[0]?.when).toBe("2027-01-04T10:00:00");
+    expect(parsed.rows[1]?.when?.startsWith("2027-03-02")).toBe(true);
+    expect(parsed.rows[2]?.when).toBe("2027-01-05T10:00:00");
+    expect(parsed.rows[3]?.when).toBe("2027-01-05");
+
+    const { runtime, cleanup } = tempRuntime();
+    try {
+      const calendar = await checkCalendarBrowser({
+        store: runtime.store,
+        profileDir: runtime.paths.browserProfileDir,
+        page: {
+          url: "https://calendar.google.com/calendar/u/0/r/agenda",
+          html: fixture("calendar-agenda-titles.html"),
+        },
+      });
+      expect(calendar.status).toBe("ok");
+      expect(calendar.stored).toBe(4);
+      expect(
+        runtime.store
+          .listTasks()
+          .map((task) => task.detail)
+          .sort(),
+      ).toEqual([
+        "Interview with Northwind",
+        "Interview with Northwind (March)",
+        "Monday interview with Northwind",
+        "Northwind Security, Technical interview",
+      ]);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("reads a comma-separated Calendar title from the accessible label when the chip has no title element", () => {
+    const html = `<div data-eventid="label-only" data-eventchip="" aria-label="Northwind Security, Technical interview, 10:00 to 11:00, Tuesday, January 5, 2027"><div>10:00 – 11:00</div></div>`;
+    const parsed = parseCalendarAgenda(html, "https://calendar.google.com/calendar/u/0/r/agenda");
+    expect(parsed.state).toBe("ok");
+    expect(parsed.rows[0]?.title).toBe("Northwind Security, Technical interview");
   });
 
   it("stores job-related calendar events from schedule-view markup", async () => {

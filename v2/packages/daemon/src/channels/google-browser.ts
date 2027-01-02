@@ -8,8 +8,8 @@ import type { PageSnapshot } from "./check.js";
 import {
   attr,
   extractInner,
+  innerHtmlByClass,
   stripScriptsAndStyles,
-  textByClass,
   textContent,
 } from "./html-text.js";
 
@@ -92,14 +92,23 @@ export function parseGmailInbox(
     const senderTag = /<span\b[^>]*\bemail="[^"]*"[^>]*>/i.exec(body)?.[0] ?? "";
     const email = attr(senderTag, "email") || null;
     const name = attr(senderTag, "name") || textContent(senderTag) || email || "";
-    const subject = textByClass(body, ["bog"]);
-    const snippet = textByClass(body, ["y2"]).replace(/^[-–—]\s*/, "");
+    const subjectInner = innerHtmlByClass(body, "bog");
+    const snippetInner = innerHtmlByClass(body, "y2");
+    const containerInner = innerHtmlByClass(body, "y6") ?? innerHtmlByClass(body, "xT");
+    let subject = subjectInner == null ? "" : textContent(subjectInner);
+    const snippet = snippetInner == null ? "" : textContent(snippetInner).replace(/^[-–—]\s*/, "");
+    if (!subject && !snippet && containerInner != null) {
+      subject = textContent(containerInner);
+    }
     const id =
       attr(open, "data-legacy-thread-id") ||
       attr(body, "data-legacy-thread-id") ||
       attr(open, "id") ||
       `${email ?? name}:${subject}`;
-    if (!name && !subject && !snippet) {
+    const hasSender = Boolean(name || email);
+    const hasContentElement =
+      subjectInner != null || snippetInner != null || containerInner != null;
+    if (!hasSender || !hasContentElement) {
       incomplete += 1;
       continue;
     }
@@ -212,41 +221,51 @@ function elementsWithAttr(
   return found;
 }
 
-function isTimePart(value: string): boolean {
-  return /^(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}:\d{2})(?:\s*(?:to|–|-)\s*(?:\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}:\d{2}))?$/i.test(
-    value.trim(),
-  );
+const MONTH_NAME = Object.keys(MONTHS).join("|");
+const WEEKDAY_NAME = "monday|tuesday|wednesday|thursday|friday|saturday|sunday";
+const TIME_TOKEN = String.raw`\d{1,2}(?::\d{2})?\s*(?:am|pm)?`;
+const TIME_RANGE = new RegExp(
+  String.raw`\b${TIME_TOKEN}\s*(?:to|–|-)\s*${TIME_TOKEN}\b|\b\d{1,2}:\d{2}\s*(?:am|pm)?\b|\b\d{1,2}\s*(?:am|pm)\b`,
+  "gi",
+);
+const DATE_EXPR = new RegExp(
+  String.raw`\b(?:(?:${WEEKDAY_NAME}),\s*)?(?:(?:${MONTH_NAME})\s+\d{1,2},\s*\d{4}|\d{1,2}\s+(?:${MONTH_NAME})\s+\d{4}|\d{4}-\d{2}-\d{2})\b`,
+  "gi",
+);
+
+function visibleCalendarTitle(inner: string): string {
+  const match = /<([a-zA-Z0-9]+)\b[^>]*\baria-hidden="true"[^>]*>/i.exec(inner);
+  if (!match?.[1]) return "";
+  return textContent(extractInner(inner, match[1], match.index + match[0].length));
 }
 
-function isDatePart(value: string): boolean {
-  return (
-    /^(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.test(value) ||
-    /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/i.test(
-      value,
-    ) ||
-    /^\d{4}-\d{2}-\d{2}/.test(value)
-  );
+function titleFromCalendarLabel(label: string): string {
+  return label
+    .replace(DATE_EXPR, " ")
+    .replace(TIME_RANGE, " ")
+    .replace(/\ball day\b/gi, " ")
+    .replace(/\b(?:accepted|declined|tentative|needs rsvp)\b/gi, " ")
+    .replace(/\blocation:\s*[^,]+/gi, " ")
+    .replace(/\s*,\s*/g, ", ")
+    .replace(/(?:,\s*)+/g, ", ")
+    .replace(/^[,\s]+|[,\s]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function isStatusPart(value: string): boolean {
-  return /^(?:accepted|declined|tentative|needs rsvp|awaiting|yes|no|maybe)$/i.test(value.trim());
-}
-
-function calendarTitle(label: string, inner: string): string {
-  const parts = label
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
-  const fromLabel = parts.find(
-    (part) =>
-      !isTimePart(part) && !isDatePart(part) && !isStatusPart(part) && !/^location:/i.test(part),
-  );
-  if (fromLabel && !isTimePart(fromLabel)) return fromLabel;
-  const visible = textContent(inner)
-    .split(",")
-    .map((part) => part.trim())
-    .find((part) => part && !isTimePart(part) && !isDatePart(part) && !isStatusPart(part));
-  return visible && !isTimePart(visible) ? visible : "";
+function calendarTitle(label: string, inner: string): string | null {
+  const visible = visibleCalendarTitle(inner);
+  const fromLabel = titleFromCalendarLabel(label);
+  if (
+    visible &&
+    fromLabel &&
+    visible !== fromLabel &&
+    !fromLabel.includes(visible) &&
+    !visible.includes(fromLabel)
+  ) {
+    return null;
+  }
+  return visible || fromLabel || null;
 }
 
 function clock(value: string): string | null {
