@@ -37,76 +37,155 @@
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const supportsScroll = CSS.supports("animation-timeline: view()");
   const narrow = window.matchMedia("(max-width: 860px)");
+  const tablet = window.matchMedia("(max-width: 860px) and (min-width: 721px)");
   const layers = document.querySelector(".layers");
+  const scene = document.querySelector(".layers .scene");
   const panels = [...document.querySelectorAll(".layers .panel")];
-  const targets = [...document.querySelectorAll("[data-scrub]")];
+  const diagram = document.querySelector(".diagram");
 
   const clamp01 = (n) => Math.min(1, Math.max(0, n));
+  const lerp = (a, b, t) => a + (b - a) * t;
 
-  const sectionProgress = (el) => {
-    const target = el.classList.contains("layers") ? el.querySelector(".scene") || el : el;
-    const rect = target.getBoundingClientRect();
-    const vh = window.innerHeight || 1;
-    // Keep the desktop stack tilting while the panels are on screen, then settle.
-    const start = vh * 0.98;
-    const end = vh * 0.22;
-    return clamp01((start - rect.top) / (start - end));
+  const bezier = (x1, y1, x2, y2, x) => {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 40; i++) {
+      const m = (lo + hi) / 2;
+      const xm = 3 * (1 - m) * (1 - m) * m * x1 + 3 * (1 - m) * m * m * x2 + m * m * m;
+      if (xm < x) lo = m;
+      else hi = m;
+    }
+    const m = (lo + hi) / 2;
+    return 3 * (1 - m) * (1 - m) * m * y1 + 3 * (1 - m) * m * m * y2 + m * m * m;
   };
 
-  const layoutCenter = (el) => {
+  const layoutTop = (el) => {
     let top = 0;
     let node = el;
     while (node) {
       top += node.offsetTop;
       node = node.offsetParent;
     }
-    return top - window.scrollY + el.offsetHeight / 2;
+    return top - window.scrollY;
   };
 
-  const panelProgress = (el) => {
+  const diagramProgress = (el) => {
+    const top = layoutTop(el);
     const vh = window.innerHeight || 1;
-    // Use the untransformed layout box so the tilt cannot stall just short of flat.
-    const center = layoutCenter(el);
-    const start = vh * 1.02;
-    const end = vh * 0.55;
-    return clamp01((start - center) / (start - end));
+    return clamp01((vh * 0.94 - top) / (vh * 0.94 - vh * 0.28));
   };
 
-  const clearPanelMotion = (panel) => {
-    panel.style.removeProperty("--pp");
+  const sceneProgress = () => {
+    const vh = window.innerHeight || 1;
+    const sceneTop = layoutTop(scene);
+    const sceneHeight = scene.offsetHeight;
+    if (narrow.matches && sceneHeight >= vh * 0.5) {
+      const start = vh * 0.9;
+      const end = vh * 0.92 - sceneHeight;
+      return clamp01((start - sceneTop) / (start - end));
+    }
+    return clamp01((vh * 0.95 - sceneTop) / (vh * 0.95 - vh * 0.2));
+  };
+
+  const desktopWindows = [
+    [0.16, 1],
+    [0.08, 0.92],
+    [0, 0.84]
+  ];
+  const mobileWindows = [
+    [0, 0.78],
+    [0.06, 0.9],
+    [0, 1]
+  ];
+
+  const desktopStart = [
+    { dx: 404, dy: 184.67, s: 1.6, rx: 58, rz: -4, tz: -120 },
+    { dx: 0, dy: 108.78, s: 1.6, rx: 58, rz: 0, tz: -60 },
+    { dx: -404, dy: 149.78, s: 1.6, rx: 58, rz: 4, tz: 0 }
+  ];
+  const mobileStart = [
+    { dy: 221.33, s: 1, rx: 55, rz: -3, tz: -100 },
+    { dy: -21.61, s: 1, rx: 55, rz: 0, tz: -40 },
+    { dy: -243.55, s: 1, rx: 55, rz: 3, tz: 60 }
+  ];
+
+  const poseFor = (index, p) => {
+    const mobile = narrow.matches;
+    const windows = mobile ? mobileWindows : desktopWindows;
+    const [a, b] = windows[index];
+    const u = clamp01((p - a) / (b - a));
+    const e = bezier(0.45, 0, 0.25, 1, u);
+    const vw = window.innerWidth || 1;
+
+    if (mobile) {
+      const panelW = tablet.matches ? Math.min(560, vw - 40) : vw - 40;
+      const scaleY = panelW / 350;
+      const h1 = panelW * 408 / 900;
+      const h2 = panelW * 617 / 900;
+      const endLeft = (vw - panelW) / 2;
+      const endTop = index === 0 ? 150 : index === 1 ? 150 + h1 + 18 : 150 + h1 + 18 + h2 + 18;
+      const start = mobileStart[index];
+      return {
+        left: endLeft,
+        top: lerp(endTop + start.dy * scaleY, endTop, e),
+        width: panelW,
+        s: 1,
+        rx: lerp(start.rx, 0, e),
+        rz: lerp(start.rz, 0, e),
+        tz: lerp(start.tz * scaleY, 0, e)
+      };
+    }
+
+    const contentW = Math.min(1264, vw - 88);
+    const panelW = (contentW - 64) / 3;
+    const scale = panelW / 400;
+    const endLeft = (vw - contentW) / 2 + index * (panelW + 32);
+    const endTop = 120;
+    const start = desktopStart[index];
+    return {
+      left: lerp(endLeft + start.dx * scale, endLeft, e),
+      top: lerp(endTop + start.dy * scale, endTop, e),
+      width: panelW,
+      s: lerp(start.s, 1, e),
+      rx: lerp(start.rx, 0, e),
+      rz: lerp(start.rz, 0, e),
+      tz: lerp(start.tz * scale, 0, e)
+    };
+  };
+
+  const clearPanelInline = (panel) => {
+    panel.style.removeProperty("left");
+    panel.style.removeProperty("top");
+    panel.style.removeProperty("width");
     panel.style.removeProperty("transform");
     panel.style.removeProperty("opacity");
-    panel.classList.remove("is-settled");
   };
 
-  const paintPanel = (panel, p) => {
+  const paintPanels = (p) => {
     const settled = p >= 1;
-    panel.style.setProperty("--pp", settled ? "1" : p.toFixed(3));
-    panel.classList.toggle("is-settled", settled);
-    if (settled) {
-      panel.style.transform = "none";
+    for (let i = 0; i < panels.length; i++) {
+      const panel = panels[i];
+      const pose = poseFor(i, settled ? 1 : p);
+      panel.style.left = pose.left.toFixed(2) + "px";
+      panel.style.top = pose.top.toFixed(2) + "px";
+      panel.style.width = pose.width.toFixed(2) + "px";
       panel.style.opacity = "1";
-      return;
-    }
-    const tilt = 1 - p;
-    panel.style.transform =
-      "rotateX(" + (tilt * 30).toFixed(2) + "deg) rotateY(" + (tilt * -15).toFixed(2) +
-      "deg) translateY(" + (tilt * 60).toFixed(2) + "px) scale(" + (0.9 + p * 0.1).toFixed(3) + ")";
-    panel.style.opacity = (0.4 + p * 0.6).toFixed(3);
-  };
-
-  const flattenPanels = () => {
-    for (const panel of panels) {
-      panel.style.setProperty("--pp", "1");
-      panel.classList.add("is-settled");
-      panel.style.transform = "none";
-      panel.style.opacity = "1";
+      if (settled) {
+        panel.style.transform = "none";
+      } else {
+        panel.style.transform =
+          "translateZ(" + pose.tz.toFixed(2) + "px) rotateX(" + pose.rx.toFixed(2) +
+          "deg) rotateY(0deg) rotateZ(" + pose.rz.toFixed(2) + "deg) scale(" + pose.s.toFixed(4) + ")";
+      }
     }
   };
 
   if (reduce.matches) {
     if (layers) layers.style.setProperty("--p", "1");
-    flattenPanels();
+    if (diagram) diagram.style.setProperty("--p", "1");
+    for (const panel of panels) clearPanelInline(panel);
     return;
   }
 
@@ -115,15 +194,16 @@
 
   const update = () => {
     ticking = false;
-    for (const el of targets) {
-      const p = sectionProgress(el);
-      el.style.setProperty("--p", p.toFixed(3));
-      el.classList.toggle("is-settled", p >= 1);
+    if (diagram) {
+      const p = diagramProgress(diagram);
+      diagram.style.setProperty("--p", p.toFixed(3));
     }
-    if (narrow.matches) {
-      for (const panel of panels) paintPanel(panel, panelProgress(panel));
-    } else {
-      for (const panel of panels) clearPanelMotion(panel);
+    if (scene && panels.length) {
+      const vw = window.innerWidth || 1;
+      scene.style.perspective = narrow.matches ? "1100px" : Math.max(1400, vw * 1.25) + "px";
+      const p = sceneProgress();
+      if (layers) layers.style.setProperty("--p", p.toFixed(3));
+      paintPanels(p);
     }
   };
 
@@ -139,10 +219,9 @@
     window.visualViewport.addEventListener("resize", onScroll);
     window.visualViewport.addEventListener("scroll", onScroll, { passive: true });
   }
-  if ("IntersectionObserver" in window) {
-    const io = new IntersectionObserver(onScroll, { root: null, threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] });
-    if (layers) io.observe(layers);
-    for (const panel of panels) io.observe(panel);
+  if ("IntersectionObserver" in window && scene) {
+    const io = new IntersectionObserver(onScroll, { root: null, threshold: [0, 0.25, 0.5, 0.75, 1] });
+    io.observe(scene);
   }
   update();
 
