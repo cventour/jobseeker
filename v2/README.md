@@ -61,12 +61,9 @@ npx jobseeker approvals
 
 ## Google connectors
 
-Gmail and Calendar use your own Google Cloud OAuth client. In Google Cloud Console, create a project, enable the Gmail API and Google Calendar API, configure the OAuth consent screen, and create an OAuth client of type Desktop app. Put the client id in Settings. If Google issued a client secret, store it with `PUT /v1/settings/google-secret`; it stays in the OS keychain. Connect each service. JobSeeker requests read-only scopes only:
+By default, Gmail and Calendar are read from the JobSeeker browser profile after you sign in to Google there. Use **Sign in to Google in the JobSeeker browser**. JobSeeker opens the Gmail inbox list and the Calendar agenda. It does not open a message, so it can avoid marking mail read. It never sends mail or edits events. If the profile is signed out, the daily run says to sign in to Google in the JobSeeker browser.
 
-- `https://www.googleapis.com/auth/gmail.readonly`
-- `https://www.googleapis.com/auth/calendar.readonly`
-
-The sign-in redirect is a loopback address on `127.0.0.1`. Tokens are stored in the OS keychain. Disconnect revokes the token at Google when possible, then deletes it locally. JobSeeker never sends mail or edits calendar events.
+**Advanced: use Google API** stays available in Settings. That path still uses your own Google Cloud OAuth client, read-only scopes `gmail.readonly` and `calendar.readonly`, a loopback redirect on `127.0.0.1`, and tokens in the OS keychain.
 
 Data stays on this device except calls to the AI provider you choose, which are redacted unless you turn redaction off for that provider. Redaction cannot guarantee removing every identifying detail.
 

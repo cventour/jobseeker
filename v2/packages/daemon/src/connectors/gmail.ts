@@ -100,7 +100,7 @@ export class GmailConnector implements ChannelConnector {
       lastSync,
       detail: tokens
         ? "Read-only Gmail sync. JobSeeker never sends mail."
-        : "Connect Gmail with a read-only scope. You supply your own Google OAuth client id.",
+        : "Sign in to Google in the JobSeeker browser. JobSeeker reads the inbox list and never sends mail.",
     };
   }
 

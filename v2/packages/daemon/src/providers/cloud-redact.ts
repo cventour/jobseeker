@@ -1,5 +1,5 @@
-import type { ProviderId, TaskKind } from "@jobseeker/core";
-import type { AppSettings } from "../settings.js";
+import { isLoopbackHttpUrl, type ProviderId, type TaskKind } from "@jobseeker/core";
+import { DEFAULT_SETTINGS, type AppSettings } from "../settings.js";
 import {
   knownNames,
   namesFromCv,
@@ -11,8 +11,19 @@ import {
 export const REDACTION_NOTICE =
   "Redaction cannot guarantee removing every identifying detail. Data stays on this device except calls to the AI provider you choose, which are redacted unless you turn redaction off for that provider.";
 
+function localModelUrl(settings: AppSettings, provider: "ollama" | "lmstudio"): string {
+  return (
+    settings.providers[provider].baseUrl?.trim() ||
+    DEFAULT_SETTINGS.providers[provider].baseUrl ||
+    ""
+  );
+}
+
 export function isCloudProvider(settings: AppSettings, provider: ProviderId): boolean {
-  if (provider === "ollama" || provider === "lmstudio" || provider === "mock") return false;
+  if (provider === "mock") return false;
+  if (provider === "ollama" || provider === "lmstudio") {
+    return !isLoopbackHttpUrl(localModelUrl(settings, provider));
+  }
   if (provider === "openai-compatible") {
     return settings.providers["openai-compatible"].local !== true;
   }

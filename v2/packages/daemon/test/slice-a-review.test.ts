@@ -292,6 +292,20 @@ describe("slice A review fixes", () => {
         },
       });
       expect(isCloudProvider(local, "openai-compatible")).toBe(false);
+      expect(isCloudProvider(settings, "ollama")).toBe(false);
+      const remoteOllama = applySettingsPatch(runtime.store, {
+        providers: { ollama: { enabled: true, baseUrl: "https://ollama.example.com/v1" } },
+      });
+      expect(isCloudProvider(remoteOllama, "ollama")).toBe(true);
+      expect(redactionEnabled(remoteOllama, "ollama")).toBe(true);
+      const remoteStudio = applySettingsPatch(runtime.store, {
+        providers: { lmstudio: { enabled: true, baseUrl: "http://192.168.1.20:1234/v1" } },
+      });
+      expect(isCloudProvider(remoteStudio, "lmstudio")).toBe(true);
+      const loopbackStudio = applySettingsPatch(runtime.store, {
+        providers: { lmstudio: { enabled: true, baseUrl: "http://localhost:1234/v1" } },
+      });
+      expect(isCloudProvider(loopbackStudio, "lmstudio")).toBe(false);
       applySettingsPatch(runtime.store, { redactionAck: { anthropic: true } } as never);
       expect(loadSettings(runtime.store).redactionAck.anthropic).toBeUndefined();
     } finally {
@@ -318,7 +332,8 @@ describe("slice A review fixes", () => {
         method: "POST",
         headers: auth,
       });
-      expect(sync.status).toBe(400);
+      expect(sync.status).toBe(200);
+      expect(await sync.json()).toMatchObject({ status: "skipped" });
       const ack = await fetch(`${base}/v1/settings`, {
         method: "PUT",
         headers: { ...auth, "content-type": "application/json" },

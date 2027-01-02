@@ -453,19 +453,39 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
       {step === 3 ? (
         <section className="stack">
           <div className="card stack">
-            <h2>Google client</h2>
+            <h2>Gmail and Calendar</h2>
             <p className="muted">
-              Create a Desktop OAuth client, then paste the id here.{" "}
-              <a
-                href="https://console.cloud.google.com/apis/credentials"
-                target="_blank"
-                rel="noreferrer"
-              >
-                Google Cloud credentials
-              </a>
+              Sign in to Google in the JobSeeker browser. JobSeeker reads the inbox list and the
+              calendar agenda. It never sends mail, opens a message, or edits an event.
+            </p>
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={() =>
+                void api("/v1/browser/google", { method: "POST" })
+                  .then(() => setConnectError(null))
+                  .catch((err: unknown) =>
+                    setConnectError({
+                      id: "gmail",
+                      text: errorMessage(err, "Could not open the JobSeeker browser"),
+                    }),
+                  )
+              }
+            >
+              Sign in to Google in the JobSeeker browser
+            </button>
+            {connectError?.id === "gmail" ? (
+              <p className="banner error">{connectError.text}</p>
+            ) : null}
+          </div>
+          <details className="card stack">
+            <summary>Advanced: use Google API</summary>
+            <p className="muted">
+              Optional. Create a Desktop OAuth client only if you want the Google API instead of the
+              browser profile.
             </p>
             <label className="field">
-              Client id <span className="opt">Optional until you connect</span>
+              Client id
               <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
             </label>
             <label className="field">
@@ -476,33 +496,16 @@ export function OnboardingPage({ onDone }: { onDone: () => Promise<void> }) {
                 onChange={(event) => setClientSecret(event.target.value)}
               />
             </label>
-          </div>
-          <article className="card stack">
-            <h2>Gmail</h2>
-            <p>
-              JobSeeker can read mail to spot recruiter threads. The scope is gmail.readonly. It
-              cannot send, delete, or change mail.
-            </p>
             <button className="btn ghost" type="button" onClick={() => void connect("gmail")}>
-              Connect
+              Connect Gmail with Google API
             </button>
-            {connectError?.id === "gmail" ? (
-              <p className="banner error">{connectError.text}</p>
-            ) : null}
-          </article>
-          <article className="card stack">
-            <h2>Calendar</h2>
-            <p>
-              JobSeeker can read events to spot interviews. The scope is calendar.readonly. It
-              cannot create or edit events.
-            </p>
             <button className="btn ghost" type="button" onClick={() => void connect("calendar")}>
-              Connect
+              Connect Calendar with Google API
             </button>
             {connectError?.id === "calendar" ? (
               <p className="banner error">{connectError.text}</p>
             ) : null}
-          </article>
+          </details>
           <div className="field-row">
             <button className="btn ghost" type="button" onClick={() => setStep(2)}>
               Back

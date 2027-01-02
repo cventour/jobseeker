@@ -92,7 +92,7 @@ describe("slice C people and CVs", () => {
     }
   });
 
-  it("skips Google sync when no client id is set", async () => {
+  it("skips live Google browser checks in tests when the API is not connected", async () => {
     const { runtime, cleanup } = tempRuntime();
     try {
       const { runDaily } = await import("../src/workflows/daily-run.js");

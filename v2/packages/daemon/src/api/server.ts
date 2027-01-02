@@ -272,6 +272,11 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     const { openSignInProfile } = await import("../browser/profile-session.js");
     return openSignInProfile(runtime.paths.browserProfileDir);
   }
+  if (method === "POST" && url.pathname === "/v1/browser/google") {
+    const { openSignInProfile } = await import("../browser/profile-session.js");
+    const { GOOGLE_BROWSER_URLS } = await import("../channels/google-browser.js");
+    return openSignInProfile(runtime.paths.browserProfileDir, GOOGLE_BROWSER_URLS.gmail);
+  }
   if (method === "GET" && url.pathname === "/v1/status") {
     return {
       ok: true,
@@ -616,13 +621,24 @@ async function route(runtime: Runtime, req: http.IncomingMessage, url: URL): Pro
     }).find((item) => item.id === parts[2]);
     if (!connector) throw notFound("Connector not found");
     const settings = loadSettings(store);
-    if (!settings.googleClientId.trim()) {
-      throw badRequest("Set your Google OAuth client id before syncing");
-    }
-    const tokens = await runtime.secrets.get(`oauth:${parts[2]}`);
-    if (!tokens)
-      throw badRequest(`${parts[2] === "gmail" ? "Gmail" : "Calendar"} is not connected`);
-    return connector.sync();
+    const tokens = settings.googleClientId.trim()
+      ? await runtime.secrets.get(`oauth:${parts[2]}`)
+      : null;
+    if (tokens) return connector.sync();
+    const google = await import("../channels/google-browser.js");
+    const result =
+      parts[2] === "gmail"
+        ? await google.checkGmailBrowser({
+            store,
+            profileDir: runtime.paths.browserProfileDir,
+          })
+        : await google.checkCalendarBrowser({
+            store,
+            profileDir: runtime.paths.browserProfileDir,
+          });
+    google.rememberGoogleBrowserCheck(store, result);
+    if (result.status === "login") throw badRequest(result.detail);
+    return result;
   }
   if (method === "GET" && url.pathname === "/v1/redaction/preview") {
     const settings = loadSettings(store);

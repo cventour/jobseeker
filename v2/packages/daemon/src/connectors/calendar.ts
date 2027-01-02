@@ -36,7 +36,7 @@ export class CalendarConnector implements ChannelConnector {
       lastSync: this.store.getSetting("calendarLastSync"),
       detail: tokens
         ? "Read-only Calendar sync. JobSeeker never creates or edits events."
-        : "Connect Calendar with a read-only scope. You supply your own Google OAuth client id.",
+        : "Sign in to Google in the JobSeeker browser. JobSeeker reads the agenda and never edits events.",
     };
   }
 

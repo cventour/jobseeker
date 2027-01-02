@@ -171,7 +171,6 @@ describe("daily run", () => {
   it("records each step, continues after a failed connector, and leaves drafts in Approvals", async () => {
     const { runtime, cleanup } = tempRuntime();
     try {
-      applySettingsPatch(runtime.store, { googleClientId: "client-fixture" });
       runtime.store.upsertRole({
         company_name: "Northwind",
         title: "Security Architect",
@@ -196,8 +195,7 @@ describe("daily run", () => {
       ]);
       expect(receipt.steps.every((step) => step.durationMs >= 0)).toBe(true);
       const sync = receipt.steps.find((step) => step.id === "sync");
-      expect(sync?.status).toBe("failed");
-      expect(sync?.error).toContain("not connected");
+      expect(sync?.status).toBe("skipped");
       expect(receipt.steps.find((step) => step.id === "brief")?.status).toBe("ok");
       expect(receipt.steps.find((step) => step.id === "drafts")?.status).toBe("ok");
       expect(receipt.sent).toBe(0);

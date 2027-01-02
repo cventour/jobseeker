@@ -93,21 +93,38 @@ async function timed(id: DailyStepId, work: () => Promise<unknown>): Promise<Dai
 }
 
 async function syncChannels(deps: DailyRunDeps, settings: AppSettings): Promise<unknown> {
-  if (!settings.googleClientId.trim()) {
-    return {
-      gmail: { skipped: true, detail: "Google is not set up" },
-      calendar: { skipped: true, detail: "Google is not set up" },
-    };
-  }
+  const { readTokens } = await import("../connectors/google-session.js");
+  const google = await import("../channels/google-browser.js");
   const clientId = () => settings.googleClientId;
-  const gmail = new GmailConnector(deps.store, deps.secrets, clientId, deps.fetchImpl);
-  const calendar = new CalendarConnector(deps.store, deps.secrets, clientId, deps.fetchImpl);
   const results: Record<string, unknown> = {};
-  for (const connector of [gmail, calendar]) {
+  for (const id of ["gmail", "calendar"] as const) {
     try {
-      results[connector.id] = await connector.sync();
+      const tokens = settings.googleClientId.trim() ? await readTokens(deps.secrets, id) : null;
+      if (tokens) {
+        const connector =
+          id === "gmail"
+            ? new GmailConnector(deps.store, deps.secrets, clientId, deps.fetchImpl)
+            : new CalendarConnector(deps.store, deps.secrets, clientId, deps.fetchImpl);
+        results[id] = await connector.sync();
+        continue;
+      }
+      const result =
+        id === "gmail"
+          ? await google.checkGmailBrowser({
+              store: deps.store,
+              profileDir: deps.profileDir,
+            })
+          : await google.checkCalendarBrowser({
+              store: deps.store,
+              profileDir: deps.profileDir,
+            });
+      google.rememberGoogleBrowserCheck(deps.store, result);
+      results[id] =
+        result.status === "ok" || result.status === "skipped"
+          ? result
+          : { ...result, error: result.detail };
     } catch (error) {
-      results[connector.id] = {
+      results[id] = {
         error: error instanceof Error ? error.message : "Sync failed",
       };
     }
@@ -194,7 +211,9 @@ export async function runDailyStep(deps: DailyRunDeps, id: DailyStepId): Promise
     const errors = Object.values(result)
       .map((item) => item.error)
       .filter((item): item is string => Boolean(item));
-    const skipped = Object.values(result).every((item) => item.skipped);
+    const skipped = Object.values(result).every(
+      (item) => item.skipped || (item as { status?: string }).status === "skipped",
+    );
     return step(
       id,
       errors.length ? "failed" : skipped ? "skipped" : "ok",

@@ -532,94 +532,155 @@ export function SettingsPage({
         <section className="card stack">
           <h2>Connectors</h2>
           <p className="muted">
-            Gmail and Calendar use read-only scopes. JobSeeker never sends mail or edits events.
+            Gmail and Calendar are read from the JobSeeker browser after you sign in to Google
+            there. JobSeeker never sends mail or edits events.
           </p>
-          <p>Saved client id: {data.settings.googleClientId || "Not set"}</p>
-          <label className="field">
-            Google OAuth client id
-            <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
-          </label>
           <button
             className="btn ghost"
             onClick={() =>
-              void api("/v1/settings", {
-                method: "PUT",
-                body: JSON.stringify({ googleClientId: clientId }),
-              })
+              void api("/v1/browser/google", { method: "POST" })
                 .then(() => {
-                  setClientIdError(null);
-                  setSaved("Google client id saved.");
-                  return load();
+                  setConnectorError(null);
+                  setSaved("Sign in to Google in the JobSeeker browser, then close that window.");
                 })
-                .catch((err: unknown) => {
-                  setSaved(null);
-                  setClientIdError(errorMessage(err, "Could not save the client id"));
-                })
+                .catch((err: unknown) =>
+                  setConnectorError({
+                    id: "gmail",
+                    text: errorMessage(err, "Could not open the JobSeeker browser"),
+                  }),
+                )
             }
           >
-            Save client id
+            Sign in to Google in the JobSeeker browser
           </button>
-          {clientIdError ? <p className="banner error">{clientIdError}</p> : null}
-          <label className="field">
-            Google client secret
-            <input
-              type="password"
-              value={clientSecret}
-              onChange={(event) => setClientSecret(event.target.value)}
-              placeholder={secretStored ? "Stored" : "Optional"}
-            />
-          </label>
-          <p className="muted">
-            {secretStored ? "Client secret stored in the OS keychain." : "No client secret stored."}
-          </p>
-          <div className="field-row">
+          <details>
+            <summary>Advanced: use Google API</summary>
+            <p>Saved client id: {data.settings.googleClientId || "Not set"}</p>
+            <label className="field">
+              Google OAuth client id
+              <input value={clientId} onChange={(event) => setClientId(event.target.value)} />
+            </label>
             <button
               className="btn ghost"
               onClick={() =>
-                void api("/v1/settings/google-secret", {
+                void api("/v1/settings", {
                   method: "PUT",
-                  body: JSON.stringify({ clientSecret }),
+                  body: JSON.stringify({ googleClientId: clientId }),
                 })
                   .then(() => {
-                    setClientSecret("");
-                    setSecretStored(true);
-                    setSecretError(null);
-                    setSaved("Google client secret stored.");
+                    setClientIdError(null);
+                    setSaved("Google client id saved.");
+                    return load();
                   })
-                  .catch((err: unknown) =>
-                    setSecretError(errorMessage(err, "Could not store the client secret")),
-                  )
+                  .catch((err: unknown) => {
+                    setSaved(null);
+                    setClientIdError(errorMessage(err, "Could not save the client id"));
+                  })
               }
             >
-              Store secret
+              Save client id
             </button>
-          </div>
-          {secretError ? <p className="banner error">{secretError}</p> : null}
-          <div className="field-row">
-            {secretStored ? (
+            {clientIdError ? <p className="banner error">{clientIdError}</p> : null}
+            <label className="field">
+              Google client secret
+              <input
+                type="password"
+                value={clientSecret}
+                onChange={(event) => setClientSecret(event.target.value)}
+                placeholder={secretStored ? "Stored" : "Optional"}
+              />
+            </label>
+            <p className="muted">
+              {secretStored
+                ? "Client secret stored in the OS keychain."
+                : "No client secret stored."}
+            </p>
+            <div className="field-row">
               <button
                 className="btn ghost"
                 onClick={() =>
-                  void api("/v1/settings/google-secret", { method: "DELETE" }).then(() => {
-                    setSecretStored(false);
-                    setSaved("Google client secret removed.");
+                  void api("/v1/settings/google-secret", {
+                    method: "PUT",
+                    body: JSON.stringify({ clientSecret }),
                   })
+                    .then(() => {
+                      setClientSecret("");
+                      setSecretStored(true);
+                      setSecretError(null);
+                      setSaved("Google client secret stored.");
+                    })
+                    .catch((err: unknown) =>
+                      setSecretError(errorMessage(err, "Could not store the client secret")),
+                    )
                 }
               >
-                Remove
+                Store secret
               </button>
-            ) : null}
-          </div>
+            </div>
+            {secretError ? <p className="banner error">{secretError}</p> : null}
+            <div className="field-row">
+              {secretStored ? (
+                <button
+                  className="btn ghost"
+                  onClick={() =>
+                    void api("/v1/settings/google-secret", { method: "DELETE" }).then(() => {
+                      setSecretStored(false);
+                      setSaved("Google client secret removed.");
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              ) : null}
+            </div>
+            <div className="field-row">
+              <button
+                className="btn ghost"
+                onClick={() =>
+                  void api<{ authUrl: string }>("/v1/connectors/gmail/connect", { method: "POST" })
+                    .then((started) => {
+                      window.open(started.authUrl, "_blank", "noopener");
+                      setSaved("Finish Gmail sign-in in the browser. Access stays read-only.");
+                    })
+                    .catch((err: unknown) =>
+                      setConnectorError({
+                        id: "gmail",
+                        text: errorMessage(err, "Could not start Google sign-in"),
+                      }),
+                    )
+                }
+              >
+                Connect Gmail with Google API
+              </button>
+              <button
+                className="btn ghost"
+                onClick={() =>
+                  void api<{ authUrl: string }>("/v1/connectors/calendar/connect", {
+                    method: "POST",
+                  })
+                    .then((started) => {
+                      window.open(started.authUrl, "_blank", "noopener");
+                      setSaved("Finish Calendar sign-in in the browser. Access stays read-only.");
+                    })
+                    .catch((err: unknown) =>
+                      setConnectorError({
+                        id: "calendar",
+                        text: errorMessage(err, "Could not start Google sign-in"),
+                      }),
+                    )
+                }
+              >
+                Connect Calendar with Google API
+              </button>
+            </div>
+          </details>
           {connectors
             .filter((connector) => connector.id === "gmail" || connector.id === "calendar")
             .map((connector) => (
               <article key={connector.id} className="card">
                 <h3>{connector.label}</h3>
-                <p>{connector.connected ? "Connected" : "Not connected"}</p>
-                <p className="muted">
-                  {(connector.scopes ?? []).map((scope) => scope.split("/").pop()).join(", ") ||
-                    connector.detail}
-                </p>
+                <p>{connector.connected ? "Google API connected" : "Browser profile"}</p>
+                <p className="muted">{connector.detail}</p>
                 <p className="muted">Last sync: {connector.lastSync || "Never"}</p>
                 {connectorError?.id === connector.id ? (
                   <p className="banner error">{connectorError.text}</p>
@@ -640,24 +701,17 @@ export function SettingsPage({
                     <button
                       className="btn ghost"
                       onClick={() =>
-                        void api<{ authUrl: string }>(`/v1/connectors/${connector.id}/connect`, {
-                          method: "POST",
-                        })
-                          .then((started) => {
-                            window.open(started.authUrl, "_blank", "noopener");
-                            setSaved(
-                              `Finish ${connector.label} sign-in in the browser. Access stays read-only.`,
-                            );
-                          })
+                        void api(`/v1/connectors/${connector.id}/sync`, { method: "POST" })
+                          .then(() => api<typeof connectors>("/v1/connectors").then(setConnectors))
                           .catch((err: unknown) =>
                             setConnectorError({
                               id: connector.id,
-                              text: errorMessage(err, "Could not start Google sign-in"),
+                              text: errorMessage(err, "Could not read Google"),
                             }),
                           )
                       }
                     >
-                      Connect
+                      Read now
                     </button>
                   )}
                 </div>
